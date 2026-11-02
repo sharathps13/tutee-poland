@@ -2244,7 +2244,7 @@
   }
 
   /* Campaign attribution: UTM tags from the landing URL, kept for the visit. */
-  var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'];
+  var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'gclid'];
   function utmTags() {
     var out = {};
     try {
