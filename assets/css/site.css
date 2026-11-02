@@ -3204,3 +3204,26 @@ section.path { overflow: clip; }
   .news-view { overflow-x: auto; scrollbar-width: none; }
   .news.is-live .news-live i { animation: none; }
 }
+
+/* ==========================================================================
+   SEO + TRUST ADDITIONS — keyword line in the hero title, links inside FAQ
+   answers and cards, consent line on the pass, both offices in the footer
+   ========================================================================== */
+/* the hero title opens with the topic line, set small above the display words */
+.im .im-title .im-kick { margin-bottom: .2em; font-family: var(--sans); font-size: clamp(12px, 1.05vw, 15px); font-weight: 700; letter-spacing: .18em; line-height: 1.4; text-transform: uppercase; color: var(--gold); }
+@media (max-width: 760px) { .im .im-title .im-kick { font-size: 11.5px; letter-spacing: .14em; } }
+
+/* official sources linked inside FAQ answers, funding cards and stage details */
+.acc-a a, .stack-card li a { color: var(--red); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.acc-a a:hover, .stack-card li a:hover { text-decoration-thickness: 2px; }
+.bxp-body .fact a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }   /* the fact strip is dark */
+
+/* consent line under "Submit profile", still part of the pass */
+.pass-consent { margin: -10px 0 0; padding: 0 0 24px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.pass-consent a { color: var(--red); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+@media (max-width: 760px) { .pass-consent { margin-top: -6px; padding-bottom: 18px; } }
+
+/* both offices, with phone numbers, under the footer's vision line */
+.foot-offices { margin-top: 18px !important; gap: 8px !important; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.foot-offices b { color: var(--ink); }
+.footer ul.foot-offices a { font-size: 13.5px; font-weight: 700; }
