@@ -173,6 +173,7 @@
     ]
   }
   </script>
+<script src="./assets/js/placeholders.js"></script>
 </head>
 <body class="home">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -241,7 +242,7 @@
         <a href="./#services" data-scroll-to="services">Services</a>
         <a href="./universities" data-nav="universities">Universities</a>
         <a href="./#journey" data-scroll-to="journey">Pathway</a>
-        <a href="./#testimonials" data-scroll-to="testimonials">Stories</a>
+        <a href="./#testimonials" data-scroll-to="testimonials" data-placeholder-content>Stories</a>
         <a href="./#faq" data-scroll-to="faq">FAQ</a>
       </nav>
       <div class="header-cta">
@@ -258,7 +259,7 @@
   <a href="./#services" data-scroll-to="services" style="transition-delay:.2s"><span class="num">02</span>Services</a>
   <a href="./universities" style="transition-delay:.25s"><span class="num">03</span>Universities</a>
   <a href="./#journey" data-scroll-to="journey" style="transition-delay:.3s"><span class="num">04</span>Pathway</a>
-  <a href="./#testimonials" data-scroll-to="testimonials" style="transition-delay:.35s"><span class="num">05</span>Stories</a>
+  <a href="./#testimonials" data-scroll-to="testimonials" style="transition-delay:.35s" data-placeholder-content><span class="num">05</span>Stories</a>
   <a href="./#faq" data-scroll-to="faq" style="transition-delay:.4s"><span class="num">06</span>FAQ</a>
   <a class="btn light" href="./#contact" data-scroll-to="contact">Evaluate Profile <svg class="arrow" width="18" height="18"><use href="#i-arrow"/></svg></a>
 </div>
@@ -744,10 +745,10 @@
 </section>
 
 <!-- =============================== TESTIMONIALS =============================== -->
-<section class="section voices" id="testimonials" data-rail-label="Stories" data-dark>
+<section class="section voices" id="testimonials" data-rail-label="Stories" data-dark data-placeholder-content>
   <div class="section-head center on-dark">
     <span class="eyebrow on-dark">Student stories</span>
-    <h2 class="h2 split" data-split>What our Polish students <em>say.</em></h2>
+    <h2 class="h2 split" data-split>What our Polish students <em>say.</em></h2><p class="tc-illustrative">Illustrative examples: placeholder content, not real student reviews.</p>
   </div>
   <div class="voice-rows">
     <div class="voice-row" data-marquee>
@@ -1052,8 +1053,8 @@
 
 <script src="./assets/js/services-data.js" defer></script>
 <script src="./assets/js/universities-data.js" defer></script>
-<script src="./assets/js/main.js" defer></script>
 <!-- GA4 behind a consent banner; off until GA_ID is set in analytics.js -->
 <script src="./assets/js/analytics.js" data-country="Poland" data-form-section="contact" defer></script>
+<script src="./assets/js/main.js" defer></script>
 </body>
 </html>
