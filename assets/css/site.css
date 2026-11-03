@@ -517,6 +517,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .dial-panel h3 { margin: 0 0 14px; font-family: var(--serif); font-weight: 400; font-size: clamp(32px, 3.4vw, 46px); line-height: 1.06; }
 .dial-body { color: rgba(255, 255, 255, .72); font-size: 15.5px; }
 .dial-body p { margin: 0 0 10px; }
+/* all nine services are in the HTML; only the selected one shows */
+.dial-copy:not(.on) { display: none; }
 .dial-body p + p { display: none; }
 .dial-panel.more .dial-body p + p { display: block; animation: pop .4s var(--ease); }
 .dial-more { font-size: 14px; font-weight: 700; color: var(--gold); border-bottom: 1.5px solid currentColor; padding-bottom: 1px; }
