@@ -87,17 +87,22 @@
 [[headers]]
   for = "/*"
   [headers.values]
-    # The pages load no third-party scripts, styles, fonts or images — every
-    # asset is same-origin — so script-src can stay strict with no 'unsafe-inline'.
+    # The pages load no third-party styles or fonts, and every script is
+    # same-origin, so script-src stays strict with no 'unsafe-inline'. The one
+    # exception is Google Analytics 4 (assets/js/analytics.js): only once GA_ID
+    # is set there and the visitor accepts the consent banner does it load
+    # gtag.js from www.googletagmanager.com, which then sends hits to
+    # *.google-analytics.com / *.analytics.google.com. Hence those hosts in
+    # script-src, connect-src and img-src. While GA_ID is empty nothing loads.
     # style-src does need it: the markup carries 173 inline style="" attributes
     # inherited from the original design.
     Content-Security-Policy = """
       default-src 'self'; \
-      script-src 'self'; \
+      script-src 'self' https://www.googletagmanager.com; \
       style-src 'self' 'unsafe-inline'; \
-      img-src 'self' data:; \
+      img-src 'self' data: https://*.google-analytics.com https://www.googletagmanager.com; \
       font-src 'self'; \
-      connect-src 'self' https://*.supabase.co; \
+      connect-src 'self' https://*.supabase.co https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; \
       form-action 'self'; \
       base-uri 'self'; \
       object-src 'none'; \

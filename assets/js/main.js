@@ -76,6 +76,29 @@
    * ------------------------------------------------------------------ */
   var isHome = !!document.getElementById('home');
 
+  /* The pages link to the clean paths Netlify and serve.py answer (./, ./universities).
+     Opened straight from disk (file://) those paths don't exist, so there they become
+     ./index.html and ./universities.html: links between the two pages work either way,
+     and the live site keeps its canonical URLs. */
+  var FROM_DISK = location.protocol === 'file:';
+  function pageUrl(h) {
+    if (!FROM_DISK) return h;
+    var m = /^\.\/(universities)?(\.html)?([?#].*)?$/.exec(h);
+    return m ? './' + (m[1] ? 'universities.html' : 'index.html') + (m[3] || '') : h;
+  }
+  function fixLink(a) { a.setAttribute('href', pageUrl(a.getAttribute('href'))); }
+  if (FROM_DISK) {
+    // every link in the page now (so right-click "open in new tab" works too), and any
+    // link added later (chat answers, the pop-up's directory link) at the moment it's used
+    $$('a[href^="./"]').forEach(fixLink);
+    ['click', 'auxclick', 'contextmenu'].forEach(function (t) {
+      document.addEventListener(t, function (e) {
+        var a = e.target.closest && e.target.closest('a[href^="./"]');
+        if (a) fixLink(a);
+      }, true);
+    });
+  }
+
   function smoothTo(id) {
     var t = document.getElementById(id);
     if (!t) return false;
@@ -86,10 +109,10 @@
   function goToSection(id) {
     if (id === 'top') {
       if (isHome) window.scrollTo({ top: 0, behavior: REDUCED ? 'auto' : 'smooth' });
-      else window.location.href = './';
+      else window.location.href = pageUrl('./');
       return;
     }
-    if (!smoothTo(id)) window.location.href = './#' + id;
+    if (!smoothTo(id)) window.location.href = pageUrl('./#' + id);
   }
 
   /* ------------------------------------------------------------------ *
@@ -103,24 +126,61 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Performance (25 Nov 2026): the page's height and section positions, kept up to date
+   * by a ResizeObserver (which runs after layout), so scroll handlers read numbers instead
+   * of asking the browser to lay the page out again on every scroll event.
+   * layoutV() changes whenever anything resizes; caches compare it to know when to re-read.
+   * ------------------------------------------------------------------ */
+  var LAYOUT = { docH: 0, v: 0, vh: window.innerHeight };
+  (function () {
+    function upd() { LAYOUT.docH = document.documentElement.scrollHeight; LAYOUT.vh = window.innerHeight; LAYOUT.v++; }
+    upd();
+    if ('ResizeObserver' in window) new ResizeObserver(upd).observe(document.body);
+    window.addEventListener('resize', upd);
+    window.addEventListener('load', upd);
+  })();
+  var layoutV = function () { return LAYOUT.v; };
+  // self-playing scenes (the skyline, the services dial) wait while the reader is scrolling,
+  // so their layout-heavy moves never land in the middle of a scroll
+  var lastScrollAt = 0;
+  window.addEventListener('scroll', function () { lastScrollAt = performance.now(); }, { passive: true });
+  var scrollingNow = function () { return performance.now() - lastScrollAt < 1200; };
+  // a document position read once per layout change: fn() is measured again only after a resize
+  function cachedLayout(fn) {
+    var v = -1, val;
+    return function () { if (v !== LAYOUT.v) { v = LAYOUT.v; val = fn(); } return val; };
+  }
+  // one callback per animation frame, however many scroll events arrive in it
+  function onScrollFrame(fn) {
+    var queued = false;
+    window.addEventListener('scroll', function () { if (!queued) { queued = true; requestAnimationFrame(function () { queued = false; fn(); }); } }, { passive: true });
+  }
+
+  /* ------------------------------------------------------------------ *
    * 2. Header, progress bar, mobile menu, section rail
    * ------------------------------------------------------------------ */
   function initHeader() {
     var header = $('[data-header]');
     var bar = $('.progress');
-    var lastY = window.pageYOffset;
+    var lastY = window.pageYOffset, lastP = '', wasScrolled = null;
+    var hidden = !!(header && header.classList.contains('hide'));
     function onScroll() {
       var y = window.pageYOffset;
-      var max = document.documentElement.scrollHeight - window.innerHeight;
-      if (bar) bar.style.setProperty('--p', max > 0 ? (y / max).toFixed(4) : 0);
+      var max = LAYOUT.docH - LAYOUT.vh;
+      var pv = max > 0 ? (y / max).toFixed(3) : '0';
+      if (bar && pv !== lastP) { lastP = pv; bar.style.setProperty('--p', pv); }
       if (!header) return;
-      header.classList.toggle('scrolled', y > 30);
+      // classList.add()/remove() rewrite the attribute even when nothing changes (and restyle),
+      // so the header's classes are written only when its state really changes
+      var scrolled = y > 30, hide = hidden;
       var menuOpen = document.body.classList.contains('menu-open');
-      if (!menuOpen && y > 700 && y > lastY + 4) header.classList.add('hide');
-      else if (y < lastY - 4 || y < 700) header.classList.remove('hide');
+      if (!menuOpen && y > 700 && y > lastY + 4) hide = true;
+      else if (y < lastY - 4 || y < 700) hide = false;
+      if (scrolled !== wasScrolled) { wasScrolled = scrolled; header.classList.toggle('scrolled', scrolled); }
+      if (hide !== hidden) { hidden = hide; header.classList.toggle('hide', hide); }
       lastY = y;
     }
-    window.addEventListener('scroll', onScroll, { passive: true });
+    onScrollFrame(onScroll);
     onScroll();
 
     if (!isHome) $$('[data-nav="universities"]').forEach(function (a) { a.classList.add('active'); });
@@ -165,7 +225,9 @@
 
   function initRail() {
     var rail = $('[data-rail]');
-    var sections = $$('[data-rail-label]');
+    // Phase 14: no stop for a section that is not displayed (the placeholder stories on the live hosts),
+    // or the rail would show a dot that leads nowhere.
+    var sections = $$('[data-rail-label]').filter(function (s) { return s.getClientRects().length; });
     if (!rail || sections.length < 3) return;
     rail.innerHTML = sections.map(function (s, i) {
       return '<a href="#' + s.id + '" data-label="' + esc(s.getAttribute('data-rail-label')) + '" aria-label="' + esc(s.getAttribute('data-rail-label')) + '" data-i="' + i + '"></a>';
@@ -174,14 +236,26 @@
     dots.forEach(function (d, i) {
       d.addEventListener('click', function (e) { e.preventDefault(); smoothTo(sections[i].id); });
     });
+    // each section's top on the page, measured again only after something resizes
+    var tops = cachedLayout(function () {
+      var y = window.pageYOffset;
+      return sections.map(function (s) { return s.offsetHeight ? s.getBoundingClientRect().top + y : Infinity; });
+    });
+    var was = -1, wasShow = null;
     function onScroll() {
-      var mid = window.innerHeight * 0.5, cur = 0;
-      sections.forEach(function (s, i) { if (s.getBoundingClientRect().top <= mid) cur = i; });
-      dots.forEach(function (d, i) { d.classList.toggle('active', i === cur); });
-      rail.classList.toggle('dark', sections[cur].hasAttribute('data-dark'));
-      rail.classList.toggle('show', window.pageYOffset > window.innerHeight * 0.6);
+      var y = window.pageYOffset, mid = y + LAYOUT.vh * 0.5, cur = 0, t = tops();
+      // Phase 12B: skip sections that take no space (the placeholder testimonials are display:none on
+      // the live hosts; their top reads 0, which used to make "Stories" the active stop everywhere above it).
+      for (var i = 0; i < t.length; i++) if (t[i] <= mid) cur = i;
+      if (cur !== was) {
+        was = cur;
+        dots.forEach(function (d, i) { d.classList.toggle('active', i === cur); });
+        rail.classList.toggle('dark', sections[cur].hasAttribute('data-dark'));
+      }
+      var show = y > LAYOUT.vh * 0.6;
+      if (show !== wasShow) { wasShow = show; rail.classList.toggle('show', show); }
     }
-    window.addEventListener('scroll', onScroll, { passive: true });
+    onScrollFrame(onScroll);
     onScroll();
   }
 
@@ -402,11 +476,14 @@
     }
     function fitWord() {
       if (!word) return;
-      var ghost = word.firstChild;
-      word.style.fontSize = '100px';
+      // QA pass (14 Nov 2026): measure the word at the size it has now and scale from there. It used to
+      // set 100px and read the box straight away, but with reduced motion on, every element carries a
+      // tiny transition, so after the first paint the box still showed the old size: each refit
+      // (fonts loaded, a resize) then left POLSKA at 100px, cut off on phones and small on desktops.
+      var ghost = word.firstChild, now = parseFloat(getComputedStyle(ghost).fontSize);
       var r = ghost.getBoundingClientRect(), two = r.height > r.width * .5;
-      var fs = Math.min(100 * word.clientWidth / r.width, 100 * window.innerHeight * (two ? .42 : .36) / r.height);
-      word.style.fontSize = fs.toFixed(1) + 'px';
+      var fs = Math.min(now * word.clientWidth / r.width, now * window.innerHeight * (two ? .42 : .36) / r.height);
+      if (fs > 0 && isFinite(fs)) word.style.fontSize = fs.toFixed(1) + 'px';
     }
     function paint(j) {
       var img = $('img', figs[j]), c = copies[j];
@@ -473,7 +550,9 @@
     // --- gold dust ----------------------------------------------------------
     var canvas = $('[data-im-dust]', hero);
     if (!canvas || REDUCED || !canvas.getContext) return;
-    var ctx = canvas.getContext('2d'), dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    // the dots are soft glows, so the canvas draws at 1x: on a 1.5x-2x screen that is 2-4 times
+    // fewer pixels to clear, draw and blend each frame, with no visible difference
+    var ctx = canvas.getContext('2d'), dpr = 1;
     // the glow, drawn once: a soft gold dot with a warm halo, stamped at each particle's size and strength
     var glowImg = document.createElement('canvas'); glowImg.width = glowImg.height = 64;
     (function () {
@@ -487,7 +566,9 @@
       W = r.width; H = r.height;
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      var n = W < 760 ? 26 : 60;
+      // fewer dots on phones and on low-powered machines (4 cores or fewer)
+      var weak = (navigator.hardwareConcurrency || 8) <= 4;
+      var n = W < 760 ? (weak ? 16 : 26) : (weak ? 36 : 60);
       parts = [];
       for (var k = 0; k < n; k++) parts.push(spawn(true));
     }
@@ -524,14 +605,33 @@
   /* ------------------------------------------------------------------ *
    * 5. Scroll-linked scenes (one rAF loop)
    * ------------------------------------------------------------------ */
-  var scenes = [];
-  function addScene(fn) { scenes.push(fn); }
+  // A scene given an element runs only while that element is on (or near) the screen,
+  // plus once more as it leaves, so it settles; off screen it costs nothing.
+  var scenes = [], sceneReq = function () {};
+  var sceneIO = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) {
+    es.forEach(function (e) {
+      scenes.forEach(function (s) { if (s.el === e.target) { s.on = e.isIntersecting; s.once = true; } });
+    });
+    sceneReq();
+  }, { rootMargin: '30% 0px' }) : null;
+  function addScene(fn, el) {
+    var s = { fn: fn, el: sceneIO ? el || null : null, on: true, once: true };
+    scenes.push(s);
+    if (s.el) sceneIO.observe(s.el);
+  }
   function initSceneLoop() {
     var ticking = false;
-    function run() { ticking = false; scenes.forEach(function (fn) { fn(); }); }
+    function run() {
+      ticking = false;
+      for (var i = 0; i < scenes.length; i++) {
+        var s = scenes[i];
+        if (!s.el || s.on || s.once) { s.once = false; s.fn(); }
+      }
+    }
     function req() { if (!ticking) { ticking = true; frame(run); } }
+    sceneReq = req;
     window.addEventListener('scroll', req, { passive: true });
-    window.addEventListener('resize', req);
+    window.addEventListener('resize', function () { scenes.forEach(function (s) { s.once = true; }); req(); });
     run();
   }
 
@@ -587,6 +687,7 @@
       stopOf = cards.map(function (c, i) { return i + 1; });
       var step = clamp(window.innerHeight * HSCROLL_STEP, HSCROLL_STEP_MIN, HSCROLL_STEP_MAX);
       pin.style.height = (window.innerHeight + (stops.length - 1) * step) + 'px';
+      LAYOUT.v++;   // the pin's height changed: cached positions are measured again
       ticks.forEach(function (t, i) { t.style.left = (stopQ(stopOf[i]) * 100) + '%'; });
       x = tx = target(); paint();
     }
@@ -623,8 +724,9 @@
     window.addEventListener('resize', measure);
     window.addEventListener('load', measure);
 
-    // where on the page a given progress (0..1) sits
-    function yFor(q) { return pin.getBoundingClientRect().top + window.pageYOffset + clamp(q, 0, 1) * (pin.offsetHeight - window.innerHeight); }
+    // where on the page a given progress (0..1) sits; the pin's place is measured once per layout change
+    var pinBox = cachedLayout(function () { return { top: pin.getBoundingClientRect().top + window.pageYOffset, h: pin.offsetHeight }; });
+    function yFor(q) { var b = pinBox(); return b.top + clamp(q, 0, 1) * (b.h - LAYOUT.vh); }
     function goTo(q, smooth) { driving = false; pending = 0; window.scrollTo({ top: yFor(q), behavior: smooth && !REDUCED ? 'smooth' : 'auto' }); }
     var cardQ = function (i) { return stopQ(stopOf[i] || 0); };
 
@@ -678,8 +780,8 @@
     var lastWheel = 0, lastDelta = 0, lastDir = 0, gestureAt = 0, landedAt = 0, settleT = null;
     function pinned() {
       if (!enabled) return false;
-      var r = pin.getBoundingClientRect();
-      return r.top <= 1 && r.bottom >= window.innerHeight - 1;
+      var b = pinBox(), top = b.top - window.pageYOffset;
+      return top <= 1 && top + b.h >= LAYOUT.vh - 1;
     }
     var stopY = function (j) { return yFor(stopQ(j)); };
     // the stop a scroll this way leads to; from outside, only if this scroll (d px) reaches the section
@@ -787,16 +889,18 @@
       want(dir, t);
     });
 
+    var lastWp = '';
     addScene(function () {
       if (!enabled) return;
-      var r = pin.getBoundingClientRect();
-      p = clamp(-r.top / Math.max(1, pin.offsetHeight - window.innerHeight), 0, 1);
-      if (nav) nav.style.setProperty('--wp', p.toFixed(4));
+      var b = pinBox();
+      p = clamp((window.pageYOffset - b.top) / Math.max(1, b.h - LAYOUT.vh), 0, 1);
+      var wp = p.toFixed(4);
+      if (nav && wp !== lastWp) { lastWp = wp; nav.style.setProperty('--wp', wp); }
       if (!driving) { clearTimeout(settleT); settleT = setTimeout(settle, 180); }
       tx = target();
       if (gliding) return;
       if (Math.abs(tx - x) >= 0.5) { gliding = true; frame(glide); } else paint();
-    });
+    }, pin);
   }
 
   /* Phones: dot indicator under a horizontal swipe row (CSS hides it on wider screens). */
@@ -871,23 +975,32 @@
       showCard(0);
     }
     if (cards.length < 2 || REDUCED) return;
-    var cleared = false;
+    var cleared = false, last = [];
+    // whether the cards stack (sticky) and each card's sticky top: read once per layout change
+    var geo = cachedLayout(function () {
+      return { sticky: !isMobile() && getComputedStyle(cards[0]).position === 'sticky',
+        tops: cards.map(function (c) { return parseFloat(getComputedStyle(c).top) || 0; }) };
+    });
     addScene(function () {
-      if (isMobile() || getComputedStyle(cards[0]).position !== 'sticky') {
+      var g = geo();
+      if (!g.sticky) {
         if (!cleared) cards.forEach(function (c) { c.style.removeProperty('--s'); c.style.filter = ''; });
-        cleared = true;
+        cleared = true; last = [];
         return;
       }
       cleared = false;
+      // all reads first, then all writes, so the browser lays the page out once, not per card
+      var vh = LAYOUT.vh, ts = cards.map(function (c) { return c.getBoundingClientRect().top; });
       cards.forEach(function (c, i) {
-        var next = cards[i + 1];
-        if (!next) return;
-        var topPx = parseFloat(getComputedStyle(c).top) || 0;
-        var t = clamp(1 - (next.getBoundingClientRect().top - topPx) / window.innerHeight, 0, 1);
+        if (i === cards.length - 1) return;
+        var t = clamp(1 - (ts[i + 1] - g.tops[i]) / vh, 0, 1);
+        var key = t.toFixed(3);
+        if (last[i] === key) return;
+        last[i] = key;
         c.style.setProperty('--s', (1 - t * 0.06).toFixed(4));
         c.style.filter = t > 0.01 ? 'brightness(' + (1 - t * 0.18).toFixed(3) + ')' : '';
       });
-    });
+    }, stack);
   }
 
   /* Pathway: the route line fills and each milestone lights up. */
@@ -1233,14 +1346,15 @@
   /* What each stage means for your family (the switchboard and Tutee AI both read it). */
   var FAM_STAGES = [
     { name: 'Year 1: first permit', status: 'Not yet', text: "Your first permit runs 15 months, so reunification can't start from it. We plan the timing from day one." },
-    { name: 'Year 2: as a student', status: 'Family can join', text: 'After two years on consecutive permits, with the current one issued for at least a year, your partner and children under 18 can join you.' },
-    { name: 'EU Blue Card', status: 'Simplest route', text: 'On an EU Blue Card, bringing your family is far simpler, and your partner may work with no separate work permit.' }
+    { name: 'Year 2: as a student', status: 'Family can join', text: 'After two years on consecutive permits, with the current one issued for at least a year, your spouse (a marriage recognised under Polish law) and children under 18 can apply to join you.' },
+    { name: 'EU Blue Card', status: 'Simplest route', text: 'On an EU Blue Card, your spouse and children can apply without the two-year wait, and your spouse may work with no separate work permit.' }
   ];
 
   function initParallax() {
     if (REDUCED) return;
     var els = $$('[data-parallax]');
     var arch = $('.hero .arch');
+    if (!els.length && !arch) return;   // nothing on this page moves with the scroll
     addScene(function () {
       var vh = window.innerHeight;
       els.forEach(function (el) {
@@ -1257,29 +1371,41 @@
      moment you scroll up (or reach the end), so they never sit on what you're reading or tapping. */
   function initFabTuck() {
     if (!$('.fab-wrap')) return;
-    var phone = window.matchMedia('(max-width: 760px)'), lastY = window.pageYOffset, queued = false;
+    var phone = window.matchMedia('(max-width: 760px)'), lastY = window.pageYOffset, queued = false, tucked = false;
     var check = function () {
       queued = false;
       var y = window.pageYOffset, dy = y - lastY;
-      if (!phone.matches) { document.body.classList.remove('fab-tuck'); lastY = y; return; }
+      // classList.remove() rewrites the class attribute even when the class isn't there,
+      // which restyles the whole page: only touch <body> when the state really changes
+      if (!phone.matches) { if (tucked) { tucked = false; document.body.classList.remove('fab-tuck'); } lastY = y; return; }
       if (Math.abs(dy) < 8) return;
-      var nearEnd = y + window.innerHeight > document.documentElement.scrollHeight - 140;
-      document.body.classList.toggle('fab-tuck', dy > 0 && y > 160 && !nearEnd);
+      var nearEnd = y + LAYOUT.vh > LAYOUT.docH - 140, tuck = dy > 0 && y > 160 && !nearEnd;
+      if (tuck !== tucked) { tucked = tuck; document.body.classList.toggle('fab-tuck', tuck); }
       lastY = y;
     };
     window.addEventListener('scroll', function () { if (!queued) { queued = true; frame(check); } }, { passive: true });
+    // QA pass (14 Nov 2026): on the directory the buttons sat on the intro's "Get a free shortlist"
+    // button (phones) and on the sort menu (desktop), so, as on the home page, they wait until
+    // the intro has mostly scrolled away
+    var uHero = $('.u-hero');
+    if (uHero && 'IntersectionObserver' in window) new IntersectionObserver(function (es) {
+      document.body.classList.toggle('at-uhero', es[0].intersectionRatio > .35);
+    }, { threshold: [0, .35, 1] }).observe(uHero);
   }
 
   /* Contact: the dark panel grows to full width as it arrives. */
   function initClipGrow() {
     var el = $('[data-clip-grow]');
     if (!el || REDUCED || !FINE) return;
+    // a new clip repaints the whole panel, so it changes in whole pixels only, and only on screen
+    var last = '';
     addScene(function () {
-      var vh = window.innerHeight, r = el.getBoundingClientRect();
+      var vh = LAYOUT.vh, r = el.getBoundingClientRect();
       var p = clamp((vh - r.top) / (vh * 0.7), 0, 1);
       var max = Math.min(70, window.innerWidth * 0.06);
-      el.style.setProperty('--ci', ((1 - p) * max).toFixed(1) + 'px');
-    });
+      var ci = Math.round((1 - p) * max) + 'px';
+      if (ci !== last) { last = ci; el.style.setProperty('--ci', ci); }
+    }, el);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1474,7 +1600,7 @@
       new IntersectionObserver(function (es) { inView = es[0].isIntersecting; }, { threshold: 0.35 }).observe(root);
     }
     if (!REDUCED) setInterval(function () {
-      if (!touched && inView && !hovering && !document.hidden) paint(cur + 1);
+      if (!touched && inView && !hovering && !document.hidden && !scrollingNow()) paint(cur + 1);
     }, 6000);
 
     paint(0, true);
@@ -1515,7 +1641,7 @@
   };
   var qsWorld = function (u) { return u && u.ranked ? QS_WORLD_2027[u.name] || '' : ''; };
   var englishName = function (u) { var e = String(u.alt || '').split(',')[0].trim(); return e && e !== u.name ? e : ''; };
-  var udEl = null, udOpts = null, udLastFocus = null;
+  var udEl = null, udOpts = null, udLastFocus = null, udList = null, udIdx = -1, udU = null;
 
   function buildUniDetail() {
     var el = document.createElement('div');
@@ -1530,6 +1656,7 @@
           '<h3 id="ud-title" data-ud-name></h3>' +
           '<p class="ud-en" data-ud-en></p>' +
           '<p class="ud-loc"><svg viewBox="0 0 24 24" width="16" height="16"><use href="#i-pin"/></svg><span data-ud-loc></span></p>' +
+          '<a class="ud-dir" data-ud-dir href="./universities">See it in the university directory <svg width="14" height="14" aria-hidden="true"><use href="#i-arrow"/></svg></a>' +
         '</div>' +
         '<div class="ud-body">' +
           '<div class="ud-stats" data-ud-stats></div>' +
@@ -1542,8 +1669,15 @@
             '<figure class="ud-map"><svg viewBox="-20 -20 640 610" aria-hidden="true"><path class="land"/><g data-ud-dot></g></svg><figcaption data-ud-cap></figcaption></figure>' +
           '</div>' +
         '</div>' +
+        // previous / next through the list it was opened from, then shortlist, Tutee AI and the main action
         '<div class="ud-foot">' +
-          '<button type="button" class="btn ghost sm" data-ud-alt hidden></button>' +
+          '<div class="ud-nav" data-ud-nav>' +
+            '<button type="button" class="ud-step" data-ud-step="-1" aria-label="Previous university"><svg width="18" height="18" aria-hidden="true"><use href="#i-left"/></svg></button>' +
+            '<span class="ud-count" data-ud-count aria-live="polite"></span>' +
+            '<button type="button" class="ud-step" data-ud-step="1" aria-label="Next university"><svg width="18" height="18" aria-hidden="true"><use href="#i-right"/></svg></button>' +
+          '</div>' +
+          '<button type="button" class="ud-ai" data-ud-ai><img src="./assets/img/logo/icon-128.png" alt="" width="22" height="22">Ask Tutee AI</button>' +
+          '<button type="button" class="btn ghost sm ud-sl" data-ud-alt aria-pressed="false"></button>' +
           '<button type="button" class="btn sm" data-ud-cta></button>' +
         '</div>' +
       '</div>';
@@ -1556,6 +1690,7 @@
     window.addEventListener('keydown', function (e) {
       if (!el.classList.contains('open')) return;
       if (e.key === 'Escape') { e.stopPropagation(); closeUniDetail(); }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); udGo(e.key === 'ArrowLeft' ? -1 : 1); }
       if (e.key === 'Tab') {   // keep focus inside the dialog
         var f = $$('button:not([hidden]), a[href]', el).filter(function (x) { return x.offsetParent !== null; });
         if (!f.length) return;
@@ -1563,20 +1698,47 @@
         else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
       }
     }, true);
-    $('[data-ud-cta]', el).addEventListener('click', function () { if (udOpts && udOpts.onCta) udOpts.onCta(); });
-    $('[data-ud-alt]', el).addEventListener('click', function () { if (udOpts && udOpts.onAlt) { udOpts.onAlt(); paintAlt(); } });
+    $$('[data-ud-step]', el).forEach(function (b) { b.addEventListener('click', function () { udGo(+b.getAttribute('data-ud-step')); }); });
+    // phones: a sideways swipe across the card moves to the previous / next university
+    var sx = 0, sy = 0, card = $('.ud-card', el);
+    card.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+    card.addEventListener('touchend', function (e) {
+      var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) udGo(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    $('[data-ud-cta]', el).addEventListener('click', function () { if (udOpts && udOpts.onCta) udOpts.onCta(udU); });
+    $('[data-ud-alt]', el).addEventListener('click', function () { if (udU) shortlist.toggle(udU.name); });
+    shortlist.onChange(function () { if (udU) paintAlt(); });
+    $('[data-ud-ai]', el).addEventListener('click', function () {
+      var name = udU && udU.name;
+      closeUniDetail();
+      if (!window.TC_askAboutUni && window.TC_startChat) window.TC_startChat();
+      if (name && window.TC_askAboutUni) window.TC_askAboutUni(name);
+    });
     return el;
   }
 
+  // the shortlist button says whether this university is on the shared shortlist
   function paintAlt() {
-    var alt = $('[data-ud-alt]', udEl);
-    alt.hidden = !(udOpts && udOpts.altLabel);
-    if (!alt.hidden) alt.textContent = udOpts.altLabel();
+    var alt = $('[data-ud-alt]', udEl), on = shortlist.has(udU.name);
+    alt.classList.toggle('on', on);
+    alt.setAttribute('aria-pressed', String(on));
+    alt.innerHTML = '<span class="tick" aria-hidden="true">' + (on ? '✓' : '+') + '</span>' + (on ? 'Shortlisted' : 'Shortlist');
   }
 
-  function openUniDetail(u, opts) {
-    if (!udEl) udEl = buildUniDetail();
-    udOpts = opts || {};
+  // previous / next: through the list the pop-up was opened from (wraps round)
+  function udGo(d) {
+    if (!udEl || !udEl.classList.contains('open') || !udList || udList.length < 2) return;
+    udIdx = (udIdx + d + udList.length) % udList.length;
+    var card = $('.ud-card', udEl);
+    card.classList.remove('ud-swap-l', 'ud-swap-r');
+    void card.offsetWidth;
+    card.classList.add(d > 0 ? 'ud-swap-r' : 'ud-swap-l');
+    fillUniDetail(udList[udIdx]);
+  }
+
+  function fillUniDetail(u) {
+    udU = u;
     var city = cityOf(u.location), region = regionOf(u.location), en = englishName(u);
     var world = qsWorld(u);
     $('[data-ud-rank]', udEl).innerHTML = world ? '#' + esc(world) + ' <small>in the world · QS 2027</small>' : 'Not in the QS world rankings';
@@ -1588,6 +1750,10 @@
     $('[data-ud-en]', udEl).textContent = en;
     $('[data-ud-en]', udEl).hidden = !en;
     $('[data-ud-loc]', udEl).textContent = u.location;
+    // on the home page, a link to this university in the full directory
+    var dir = $('[data-ud-dir]', udEl);
+    dir.hidden = !!$('[data-uni-grid]');
+    dir.href = './universities?uni=' + encodeURIComponent(u.name);
     var stats = [
       ['QS World 2027', world ? '#' + esc(world) : 'Not ranked'],
       ['Rank in Poland', u.ranked ? '#' + u.rank + ' <i>of 20</i>' : '—'],
@@ -1601,13 +1767,34 @@
     dot.innerHTML = xy ? '<circle class="halo" cx="' + xy[0] + '" cy="' + xy[1] + '" r="10"/><circle class="dot" cx="' + xy[0] + '" cy="' + xy[1] + '" r="10"/>' : '';
     $('[data-ud-cap]', udEl).textContent = xy ? city + ', ' + region : city + (region ? ', ' + region : '') + ' (not on the overview map)';
     $('[data-ud-cta]', udEl).innerHTML = esc(udOpts.ctaLabel || 'Enquire about this university') + ' <svg class="arrow" width="16" height="16"><use href="#i-arrow"/></svg>';
+    var many = !!(udList && udList.length > 1);
+    $('[data-ud-nav]', udEl).hidden = !many;
+    if (many) {
+      $('[data-ud-count]', udEl).textContent = (udIdx + 1) + ' / ' + udList.length;
+      var nm = function (x) { return englishName(x) || x.name; };
+      $('[data-ud-step="-1"]', udEl).title = 'Previous: ' + nm(udList[(udIdx - 1 + udList.length) % udList.length]);
+      $('[data-ud-step="1"]', udEl).title = 'Next: ' + nm(udList[(udIdx + 1) % udList.length]);
+    }
     paintAlt();
+    $('.ud-body', udEl).scrollTop = 0;
+    $('.ud-card', udEl).scrollTop = 0;
+  }
+
+  /* opts: list (the universities prev / next walk through; u must be in it),
+     ctaLabel, onCta(u). Shortlist and Ask Tutee AI are built in. */
+  function openUniDetail(u, opts) {
+    if (!udEl) udEl = buildUniDetail();
+    udOpts = opts || {};
+    udList = udOpts.list && udOpts.list.length ? udOpts.list : null;
+    udIdx = udList ? udList.indexOf(u) : -1;
+    if (udList && udIdx < 0) { udList = null; }
+    $('.ud-card', udEl).classList.remove('ud-swap-l', 'ud-swap-r');
+    fillUniDetail(u);
 
     udLastFocus = document.activeElement;
     udEl.classList.add('open');
     udEl.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
-    $('.ud-body', udEl).scrollTop = 0;
     setTimeout(function () { $('.ud-card', udEl).focus(); }, 50);
   }
 
@@ -1811,11 +1998,12 @@
       return active;
     }
     function open(i) {
+      // prev / next walk through the photos the field filter is showing
+      var list = unis.filter(function (x, j) { return shown(j); });
       openUniDetail(unis[i], {
-        altLabel: function () { return shortlist.has(unis[i].name) ? 'Remove from shortlist' : 'Add to shortlist'; },
-        onAlt: function () { shortlistUni(i); },
-        ctaLabel: 'Evaluate my profile for this university',
-        onCta: function () { closeUniDetail(); shortlist.add(unis[i].name); setTimeout(function () { smoothTo('contact'); }, 60); }
+        list: list.indexOf(unis[i]) > -1 ? list : unis,
+        ctaLabel: 'Evaluate my profile',
+        onCta: function (u) { closeUniDetail(); shortlist.add(u.name); setTimeout(function () { smoothTo('contact'); }, 60); }
       });
     }
 
@@ -1912,7 +2100,7 @@
     } else { inView = true; rise(); }
     setTimeout(function () { var r = scene.getBoundingClientRect(); if (r.top < window.innerHeight && r.bottom > 0) rise(); }, 2600);
     // until the reader takes over, the skyline walks through the universities by itself
-    if (!REDUCED) setInterval(function () { if (!touched && inView && !hovering && !document.hidden && !phone()) step(1); }, 4200);
+    if (!REDUCED) setInterval(function () { if (!touched && inView && !hovering && !document.hidden && !phone() && !scrollingNow()) step(1); }, 4200);
     set(0, true);
     paintCut();
   }
@@ -1930,6 +2118,40 @@
         var open = !item.classList.contains('open');
         items.forEach(function (o) { o.classList.remove('open'); $('.acc-q', o).setAttribute('aria-expanded', 'false'); });
         if (open) { item.classList.add('open'); q.setAttribute('aria-expanded', 'true'); }
+      });
+    });
+    // Phase 12B: questions 07-12 wait behind "More questions (6)" (.acc.is-short in the markup, so
+    // nothing shifts on load). Opening them hides the button and moves focus to question 07; a link
+    // straight to one of them (#faq-09) opens them first. They stay in the DOM throughout, so the
+    // FAQPage JSON-LD and the Tutee AI index (buildPassages reads every .acc-item) are unaffected.
+    var more = $('[data-faq-more]', acc);
+    var showMore = function (focus) {
+      if (!acc.classList.contains('is-short')) return;
+      acc.classList.remove('is-short');
+      if (more) { more.setAttribute('aria-expanded', 'true'); more.hidden = true; }
+      var first = $('.acc-extra .acc-q', acc);
+      if (focus && first) first.focus();
+    };
+    if (more) more.addEventListener('click', function () { showMore(true); });
+    var openFromHash = function () {
+      var t = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+      if (t && t.closest && t.closest('.acc-extra')) showMore(false);
+    };
+    openFromHash();
+    window.addEventListener('hashchange', openFromHash);
+    // Phase 10: the topic index beside the questions opens the chosen one and
+    // scrolls to it (again once the previously open answer has folded away).
+    $$('[data-faq-jump]').forEach(function (a) {
+      a.addEventListener('click', function (e) {
+        var item = document.getElementById((a.getAttribute('href') || '').slice(1));
+        if (!item || items.indexOf(item) < 0) return;
+        e.preventDefault();
+        if (!item.classList.contains('open')) $('.acc-q', item).click();
+        smoothTo(item.id);
+        setTimeout(function () {
+          smoothTo(item.id);
+          try { $('.acc-q', item).focus({ preventScroll: true }); } catch (err) { /* older browsers */ }
+        }, REDUCED ? 0 : 650);
       });
     });
   }
@@ -2574,27 +2796,27 @@
     { keys: ['mswia', 'approved', 'approval', 'ministry of the interior', 'exempt', 'approved list', 'legal', 'legally admit', 'admit international'],
       a: "A university must be **approved by the Ministry of the Interior (MSWiA)** to admit foreigners, or be exempt from that requirement. Otherwise a residence permit for studies cannot be issued. Every one of the **227 institutions** in our directory is approved or exempt, and we verify this before you commit.", acts: [{ label: 'Browse the 227 institutions', go: 'directory' }] },
     { keys: ['work', 'part time', 'job', 'jobs', 'earn', 'working hours', 'hours', 'weekly cap', 'hour limit', 'work permit', 'work while', 'earn while you learn', 'salary', 'income'],
-      a: "Yes. **Full-time students** at an MSWiA-approved or exempt university need **no work permit and face no weekly hour cap**. There is no Polish equivalent of a 20-hour limit. Part-time, postgraduate and MBA study don't qualify for this.\n\nOur **Earn While You Learn** support helps you find permitted part-time work (retail, warehouse, student ambassador roles and more) soon after you arrive. Working while you study can also help you start repaying an education loan before you graduate." },
+      a: "Yes. **Full-time students** at an MSWiA-approved or exempt university need **no work permit and face no weekly hour cap**. There is no Polish equivalent of a 20-hour limit. Part-time study and non-degree postgraduate courses (many MBAs are of this type) don't qualify; a full-time master's degree does.\n\nOur **Earn While You Learn** support helps you find permitted part-time work (retail, warehouse, student ambassador roles and more) soon after you arrive. Working while you study can also help you start repaying an education loan before you graduate." },
     { keys: ['after graduation', 'graduate permit', 'post study', 'stay after', 'nine month', '9 month', 'job search', 'stay back', 'psw', 'post-study', 'after my degree', 'after studies'],
-      a: "Poland grants graduates a **nine-month temporary residence permit** to look for work or start a business. It's granted once, with **no sponsor** needed.\n• Apply **in person while still legally resident**, at the latest on the last day of your lawful stay, so don't leave Poland first.\n• The permit itself carries no work right, but graduates of full-time Polish degrees **need no work permit**, so you can take a job.\n\nIt's the ideal bridge into an **EU Blue Card**." },
+      a: "Poland grants graduates a **nine-month temporary residence permit** to look for work or start a business. It's granted once, with **no sponsor** needed.\n• Apply **in person while still legally resident**, at the latest on the last day of your lawful stay, so don't leave Poland first.\n• The permit itself carries no work right, but graduates of full-time Polish degrees **need no work permit**, so you can take a job.\n\nIt can give you time to look for a job that qualifies for an **EU Blue Card**." },
     { keys: ['blue card', 'eu blue card', 'work visa', 'long term work', 'career', 'employment', 'work permit after', 'job after'],
-      a: "After the graduate permit you can move to an **EU Blue Card** or a combined residence-and-work permit for long-term work. On a Blue Card, bringing your family is far simpler, and your **partner may work with no separate work permit**." },
+      a: "After the graduate permit you can move to an **EU Blue Card** or a combined residence-and-work permit for long-term work. On a Blue Card, your spouse and children can apply without the two-year wait, and your **spouse may work with no separate work permit**." },
     { keys: ['permanent residence', 'permanent residency', 'pr', 'long term resident', 'long-term resident', 'settle', 'settlement', 'stay permanently', 'five years', '5 years', 'citizenship'],
-      a: "Settling in Poland is a staircase:\n• **Study**: Polish student visa\n• **Graduate**: nine-month graduate permit\n• **Work**: EU Blue Card\n• **Settle**: EU long-term resident status after **five continuous years** of residence, with **study time counted at one half**\n\nWe plan that clock with you from day one.", acts: [ADVISOR] },
+      a: "Settling in Poland is a staircase, and each step has its own conditions:\n• **Study**: Polish student visa\n• **Graduate**: nine-month graduate permit to look for work\n• **Work**: a job, for example on an EU Blue Card if the job qualifies\n• **Settle**: you may be able to apply for EU long-term resident status after **five continuous years** of legal residence, with **study time counted at one half**, if you also meet the conditions (including stable income, accommodation and Polish at B1 level)\n\nNothing on this route is guaranteed: the voivode's office decides each application. We plan the timing with you from day one.", acts: [ADVISOR] },
     { keys: ['family', 'spouse', 'wife', 'husband', 'partner', 'children', 'child', 'kids', 'dependent', 'dependant', 'dependants', 'bring family', 'reunification', 'parents', 'wife work', 'husband work', 'spouse work', 'partner work', 'can my wife', 'can my husband', 'can my spouse', 'can my partner'],
-      a: "Yes, but the timing matters:\n• **Year 1**: your first permit runs 15 months, so family reunification can't start from it.\n• **Year 2, as a student**: after two years on consecutive permits, with the current one issued for at least a year, your **partner and children under 18** can join you, and your partner's permit lets them work with no separate work permit.\n• **EU Blue Card**: the simplest route; your partner may work with no separate work permit.\n\nWe handle the applications, documents and voivodeship office appointments." },
+      a: "Yes, but the timing matters:\n• **Year 1**: your first permit runs 15 months, so family reunification can't start from it.\n• **Year 2, as a student**: after two years on consecutive permits, with the current one issued for at least a year, your **spouse (a marriage recognised under Polish law) and children under 18** can apply to join you, if you can show insurance, stable income and accommodation; the spouse's permit then allows work with no separate work permit.\n• **EU Blue Card**: the simplest route; your spouse may work with no separate work permit.\n\nWe handle the applications, documents and voivodeship office appointments." },
     { keys: ['scholarship', 'scholarships', 'nawa', 'banach', 'grant', 'grants', 'bursary', 'bursaries', 'free tuition', 'tuition waiver', 'stipend', 'merit'],
-      a: "Scholarship routes on offer:\n• **NAWA programmes**: NAWA runs scholarship programmes for foreign students. Calls open and close, so we check which are open, and who can apply, when you do.\n• **Merit-based scholarships** straight from Polish universities for strong academic profiles.\n• **Full and partial grants**: institutional bursaries and department-specific awards.\n• **Doctoral schools** charge no tuition and pay every full-time doctoral candidate a scholarship.\n\nWe also help with winning essays and the supporting documents.", acts: [ADVISOR] },
+      a: "Scholarship routes on offer:\n• **NAWA programmes**: NAWA runs several scholarship programmes for foreign students, each with its own eligible countries, study level and deadline, and some are closed to Indian and UAE-based applicants. We check which calls are open and whether you are eligible, but we cannot promise a NAWA scholarship.\n• **Merit-based scholarships** straight from Polish universities for strong academic profiles.\n• **Full and partial grants**: institutional bursaries and department-specific awards.\n• **Doctoral schools** charge no tuition, and doctoral candidates generally receive a scholarship, subject to the conditions in Polish law.\n\nWe also help with winning essays and the supporting documents.", acts: [ADVISOR] },
     { keys: ['loan', 'loans', 'education loan', 'bank', 'banks', 'collateral', 'non collateral', 'non-collateral', 'financing', 'financial aid', 'lender', 'lenders', 'lending', 'lending partners', 'loan partners'],
       a: "We help you apply for both **collateral and non-collateral education loans** with our partner lenders, national banks and private lenders, covering **tuition, accommodation and living costs** at competitive interest rates.\n\nLending partners: ICICI Bank, HDFC Credila, IDFC First Bank, InCred, Auxilo, Avanse, Union Bank, Prodigy Finance, Axis Bank and MPOWER Financing." },
     { keys: ['scholarships and loans', 'funding', 'fund my', 'pay for', 'finance my', 'afford'],
       a: "Three ways to fund your Polish degree:\n• **Scholarships and grants**: NAWA programmes for foreign students (when a call is open), university merit scholarships and bursaries.\n• **Education loans**: collateral and non-collateral, covering tuition, accommodation and living costs.\n• **Earn while you learn**: full-time students can work with no work permit and no weekly cap.\n\nAsk me about any one of them for details." },
     { keys: ['cost', 'costs', 'fee', 'fees', 'tuition', 'expensive', 'cheap', 'affordable', 'budget', 'price', 'how much', 'living cost', 'cost of living'],
-      a: "Poland offers some of the **most affordable public-university study in the EU**, and doctoral schools charge no tuition at all. Exact fees depend on the university and programme, and they aren't listed on this page. For the residence permit you'll need to show you can cover **living costs, tuition and a return journey**.\n\nFor exact figures for your course, an advisor can help.", acts: [ADVISOR] },
+      a: "Tuition fees in Poland depend on the university and the programme, and programmes taught in a foreign language may charge fees; doctoral schools charge no tuition. Exact fees aren't listed on this page. For the residence permit you'll need to show you can cover **living costs, tuition and a return journey**.\n\nFor exact figures for your course, an advisor can help.", acts: [ADVISOR] },
     { keys: ['proof of funds', 'funds', 'bank balance', 'maintenance', 'financial requirement', 'show money', 'sponsor', 'bank statement'],
       a: "For the national visa and the residence permit you must show you can cover **your living costs, your tuition and a return journey**. Our processing team helps you build a compelling financial and sponsor file. The exact amount depends on your case, so an advisor can work it out with you.", acts: [ADVISOR] },
     { keys: ['ielts', 'toefl', 'pte', 'duolingo', 'english test', 'language test', 'english', 'gmat', 'language requirement', 'score', 'band', 'cambridge'],
-      a: "Poland sets **no language requirement for the residence permit**. It's purely an admission matter, and each university publishes its own list.\n• **IELTS Academic, TOEFL iBT and PTE Academic** are accepted essentially everywhere.\n• The **Duolingo English Test** is accepted by some institutions but not the most selective (the University of Warsaw doesn't list it).\n• Some postgraduate courses, MBAs in particular, also ask for a **GMAT** score.\n\nWe run test preparation and mock tests and book your official test date. Required scores vary by university.", acts: [ADVISOR] },
+      a: "Poland sets **no language requirement for the residence permit**. It's an admission matter: since 1 August 2025, Polish law sets the list of language documents universities can accept from non-EU applicants.\n• Examples on that list include **IELTS, TOEFL iBT, PTE Academic and Cambridge** certificates at B2 level or higher.\n• The **Duolingo English Test** is **not** on that list, and neither is an English-medium letter from your school.\n• For a **master's**, a bachelor's diploma stating English as the language of instruction (or with a supplement or university certificate saying so) is on the list.\n• Check with your counsellor before you book a test.\n• Some postgraduate courses, MBAs in particular, also ask for a **GMAT** score.\n\nWe run test preparation and mock tests and book your official test date. Required scores vary by university.", acts: [ADVISOR] },
     { keys: ['requirement', 'requirements', 'eligibility', 'eligible', 'documents needed', 'documents', 'what do i need', 'admission requirement', 'criteria', 'qualify', 'qualification', 'transcripts', 'motivation letter'],
       a: "To study in Poland you need:\n• a valid passport\n• strong academic transcripts\n• proof of English for an English-taught degree (IELTS Academic, TOEFL iBT or PTE Academic)\n• academic references\n• a compelling motivation letter\n\nThere's no national entrance exam. Some postgraduate courses, MBAs in particular, may also ask for a GMAT score or work experience." },
     { keys: ['intake', 'intakes', 'deadline', 'deadlines', 'when to apply', 'application process', 'how to apply', 'admission process', 'semester', 'start date', 'apply to university', 'entrance exam'],
@@ -2604,15 +2826,15 @@
     { keys: ['post landing', 'post-landing', 'after arrival', 'arrive', 'arrival', 'pesel', 'gmina', 'bank account', 'health insurance', 'insurance', 'register'],
       a: "Once you land, your dedicated consultant helps with:\n• secure off-campus accommodation\n• registering your residence with the gmina\n• applying for your **PESEL** number\n• filing your temporary residence permit through the **MOS** system\n• putting **health insurance** in place\n• finding permitted part-time jobs\n• opening a Polish current account" },
     { keys: ['why poland', 'why study', 'benefits', 'advantages', 'is poland good', 'reasons', 'worth it', 'good option'],
-      a: "Why Poland:\n• **World-ranked universities**: 20 Polish institutions are in the QS World University Rankings 2027.\n• **Affordable, EU-recognised degrees**.\n• **Nine-month graduate permit** with no sponsor needed.\n• **Work with no weekly cap** for full-time students.\n• **Practical, hands-on teaching**.\n• **Doctoral schools that fund you**: no tuition plus a scholarship." },
+      a: "Why Poland:\n• **World-ranked universities**: 20 Polish institutions are in the QS World University Rankings 2027.\n• **Study inside the European Union** (recognition of your degree abroad depends on each country's rules).\n• **Nine-month graduate permit** with no sponsor needed.\n• **Work with no weekly cap** for full-time students.\n• **Practical, hands-on teaching**.\n• **Doctoral schools with no tuition**: doctoral candidates generally receive a scholarship, subject to conditions." },
     { keys: ['excellence initiative', 'idub', 'research university', 'research universities'],
       a: "**Research University** marks the 10 members of the Ministry's **Excellence Initiative: Research University (IDUB)** programme. It's a separate list from the QS rankings: 20 Polish institutions are QS-ranked, 10 are IDUB members. You can filter by either in the university directory.", acts: [{ label: 'Browse the directory', go: 'directory' }] },
     { keys: ['processing time', 'visa processing', 'how long visa', 'how long does visa', 'how long does the visa', 'visa take', 'waiting time', 'visa timeline'],
       a: "This page doesn't list visa processing times, so I won't guess. What it does say: apply for the national visa (type D) once you hold your admission decision, then file for the residence permit after you arrive. An advisor can give you current timelines for your consulate.", acts: [ADVISOR] },
     { keys: ['phd', 'doctoral', 'doctorate', 'research degree'],
-      a: "Polish **doctoral schools charge no tuition** and award a **scholarship to every full-time doctoral candidate**. Ten universities belong to the Excellence Initiative: Research University (IDUB) programme." },
+      a: "Polish **doctoral schools charge no tuition**, and doctoral candidates **generally receive a scholarship**, subject to the conditions in Polish law. Ten universities belong to the Excellence Initiative: Research University (IDUB) programme." },
     { keys: ['recognised', 'recognized', 'recognition', 'valid degree', 'eu degree', 'accepted', 'degree value'],
-      a: "Polish degrees are **EU-recognised**: the qualifications are recognised right across the European Union. Twenty Polish institutions also feature in the QS World University Rankings 2027." },
+      a: "Recognition of a Polish degree is **not automatic**: whether another country recognises it depends on that country's rules and, for regulated professions, on the profession. Twenty Polish institutions also feature in the QS World University Rankings 2027." },
     { keys: ['tutee', 'tutee connect', 'who are you', 'about you', 'success rate', 'visa success', 'visa success rate', '99', 'why tutee', 'experience', 'track record'],
       a: "Tutee Connect are Poland education experts. We review every profile against what Polish universities and consulates ask for, plan the right pathway with you and help you build a complete visa file. We don't quote a visa success rate: each decision rests with the consul. The **first consultation is free**, and we have offices in **Chennai and Dubai**." },
     { keys: ['services', 'your services', 'what do you do', 'what do you offer'],
@@ -2622,7 +2844,7 @@
     { keys: ['refusal', 'refused', 'rejected', 'rejection', 'previous refusal', 'visa refusal', 'visa refused', 'visa rejected', 'denied', 'visa reject'],
       a: "A Polish study visa is decided largely on the file, so we focus on a **complete and internally consistent application**. A previous refusal doesn't automatically rule you out, and an advisor can review your file with you; the decision itself rests with the consul.", acts: [ADVISOR] },
     { keys: ['mba', 'gmat', 'masters', "master's", 'master', 'postgraduate', 'postgrad', 'bachelor', "bachelor's", 'undergraduate', 'degree'],
-      a: "Polish universities offer bachelor's, master's and doctoral study, many taught in English. Two things to know:\n• Only **full-time** degrees give the no-work-permit, no-hour-cap work right; part-time, postgraduate and MBA study don't.\n• Some postgraduate courses, MBAs in particular, may ask for a GMAT score or work experience.\n\nAsk me about a field, such as engineering or business, to see which universities offer it.", acts: [{ label: 'Browse the directory', go: 'directory' }] }
+      a: "Polish universities offer bachelor's, master's and doctoral study, many taught in English. Two things to know:\n• Only **full-time** degrees give the no-work-permit, no-hour-cap work right; part-time study and non-degree postgraduate courses (including many MBAs) don't.\n• Some postgraduate courses, MBAs in particular, may ask for a GMAT score or work experience.\n\nAsk me about a field, such as engineering or business, to see which universities offer it.", acts: [{ label: 'Browse the directory', go: 'directory' }] }
   ];
 
   /* ---- live data: universities, cities, fields ---- */
@@ -2885,7 +3107,7 @@
     var acts = [{ label: 'Open full details', go: 'uni', name: u.name }, { label: 'Evaluate my profile for it', go: 'enquire', name: u.name }];
     var r;
     if (facet === 'rank') r = { text: u.ranked ? name + ' is ' + (w ? '**#' + w + ' in the world** and ' : '') + '**#' + u.rank + ' in Poland** in the QS World University Rankings 2027.' : name + " isn't in the QS World University Rankings 2027. It can still admit international students: every institution in our directory is MSWiA-approved or exempt.", chips: ['What does it teach?', 'Top universities in Poland'] };
-    else if (facet === 'fees') r = { text: "Fees at " + name + " aren't listed on this page, so I won't quote a figure. Polish public universities are among the **most affordable in the EU**, and an advisor can confirm the exact fee for your programme.", chips: ['Scholarships and loans', 'Can I work while studying?'], acts: [ADVISOR] };
+    else if (facet === 'fees') r = { text: "Fees at " + name + " aren't listed on this page, so I won't quote a figure. Fees depend on the programme, and programmes taught in a foreign language may charge fees; an advisor can confirm the exact fee for your programme.", chips: ['Scholarships and loans', 'Can I work while studying?'], acts: [ADVISOR] };
     else if (facet === 'courses') r = { text: name + ' runs **' + (u.programmes || '?') + ' study programmes**' + (fields.length ? ' across ' + fields.join(', ') : '') + '.\n' + dirLink(u.name, 'See it in the university directory'), chips: ['Is it QS-ranked?', 'Universities in ' + city] };
     else if (facet === 'where') r = { text: name + ' is in **' + u.location + '**.', chips: ['Universities in ' + city, 'What does it teach?'] };
     else if (facet === 'approved') r = { text: 'Yes. ' + name + " can admit international students: it's MSWiA-approved or exempt, which is what a residence permit for studies depends on.", chips: ['How do I get a Polish student visa?', 'What does it teach?'] };
@@ -2937,7 +3159,7 @@
     'after graduation': ['What is the EU Blue Card?', 'How do I get permanent residence?'],
     'blue card': ['How do I get permanent residence?', 'Can my family join me?'],
     'permanent residence': ['Can my family join me?', 'Top universities in Poland'],
-    'family': ['Can my partner work?', 'How do I get permanent residence?'],
+    'family': ['Can my spouse work?', 'How do I get permanent residence?'],
     'scholarship': ['Education loans', 'Can I work while studying?'],
     'loan': ['Scholarships', 'Proof of funds for the visa'],
     'scholarships and loans': ['Education loans', 'Can I work while studying?'],
@@ -3009,6 +3231,50 @@
   // "How do I apply?" (to a university, not for a visa, loan or scholarship): how applying works here, then hand over
   var APPLY_Q = /\b(how (do|can|should|would|will) (i|we|one|students?) apply|how to apply|application process|admission process|applying (to|for) (a |an |the )?(universit\w*|unis?|college\w*|courses?|programm?e?s?|admissions?)|apply (to|for) (a |an |the )?(universit\w*|unis?|college\w*|courses?|programm?e?s?|admissions?))\b/;
   function asksHowToApply(q) { return APPLY_Q.test(q) && !/\b(visa|pass|permit|stamp|loans?|scholarships?|bursar\w*|grants?|jobs?|work)\b/.test(q); }
+  // "Can you guarantee…?" / "Will I definitely…?": no one can promise these outcomes, so the answer says so plainly
+  // before any topic answer (a topic answer that opens "Yes." would read as a promise).
+  function guaranteeReply(text) {
+    var s = String(text || '').toLowerCase();
+    if (!/\b(guarantee[ds]?|guaranteeing|assured?|promise[ds]?)\b|100 ?%|\b(definitely|surely|certainly)\s+(get|be|receive|land|obtain|secure|win)\b|\bfor sure\b/.test(s)) return null;
+    var topics = [
+      [/\b(settle\w*|pr|permanent(ly)?|citizenship|long.term resid\w*)\b/, 'settlement or permanent residence', 'EU long-term resident status depends on meeting the legal conditions when you apply (including stable income, accommodation and Polish at B1 level), and the voivode\'s office decides.'],
+      [/\b(scholarships?|bursar(y|ies)|grants?|stipends?)\b/, 'a scholarship', 'Scholarships are awarded by universities and funding bodies such as NAWA, usually in competition with other applicants.'],
+      [/\b(jobs?|employment|employed|placements?|hired|career)\b/, 'a job', 'Jobs depend on employers, your skills and the job market; we help with your CV and job search.'],
+      [/\b(admissions?|admit\w*|offers?|get into|accepted|acceptance|seats?|a place)\b/, 'admission', 'Each university decides who it admits.'],
+      [/\b(loans?)\b/, 'a loan', 'Each lender makes its own decision on a loan.'],
+      [/\b(visas?|permits?|approv\w*|refus\w*)\b/, 'a visa or residence permit', 'Visa decisions are made by the Polish consul and residence permits by the voivode\'s office, not by Tutee Connect or any other agent.']
+    ];
+    for (var i = 0; i < topics.length; i++) if (topics[i][0].test(s))
+      return 'No, and no one can honestly guarantee ' + topics[i][1] + '. ' + topics[i][2] + ' What we do is help you prepare a strong, honest application, and your counsellor tells you plainly where your profile stands at your free evaluation.';
+    return null;
+  }
+  // Partnership, review, consulate and apostille questions: answered plainly before the topic search.
+  function extraReply(text) {
+    var s = String(text || '').toLowerCase();
+    // Phase 14: questions this page cannot answer (our own numbers, how details are shared, what our services cost,
+    // off-topic): say so and route to a counsellor, never a guessed passage. No figures, no new claims.
+    if ((/\bhow many\b/.test(s) && /\b(you|you've|tutee)\b/.test(s) && /\b(students?|people|clients|applicants|families|placed|helped|sent|guided|counsell?ed|admissions?|visas?)\b/.test(s) && !/\b(family|spouse|partner|wife|husband|children|kids|dependants?|bring|come with|join)\b/.test(s)) || (/\b(success|approval|acceptance|placement|visa|admission) (rates?|ratios?|percentages?|records?)\b|\btrack record\b/.test(s) && /\b(your|you|tutee)\b/.test(s) && !/\b(universit\w*|colleges?|institut\w*|schools?)\b/.test(s)))
+      return 'We don\'t publish student numbers or success rates on this page, so I won\'t guess at them. A counsellor can tell you honestly how we work and what to expect for your profile on a [free evaluation](#contact).';
+    if ((/\b(share|sell|pass|give|send|disclose|hand|forward)\w*\b[^?.]*\b(my|our)\s+(personal\s+)?(details|data|information|info|number|phone|email|contacts?)\b/.test(s) && /\b(you|tutee|your (company|team))\b/.test(s) && !/\b(counsell?or|advisor|adviser|callback|call back|call me|contact me)\b/.test(s)) || /\b(privacy (policy|notice)|personal data|data protection|gdpr|dpdp)\b/.test(s) || (/\bprivacy\b/.test(s) && /\b(my|data|details|information)\b/.test(s)) || /\bmy (personal )?(data|details|information|info)\b[^?.]*\b(safe|secure|protected|stored|kept|used|deleted|delete|removed?)\b/.test(s) || /\bwho (sees|can see|gets|will see|has access to) my\b/.test(s))
+      return 'I can\'t answer questions about how your details are used or shared reliably from this page, so I won\'t guess. Please ask a counsellor directly: use the [free evaluation form](#contact) or ask me for a callback.';
+    if (/\bhow much (do|does|will|would) (you|you guys|tutee( connect)?|your (company|team|service|agency|consultancy)) (charge|cost|take)\b|\bdo you (charge|take (a )?(fee|commission))\b|\b(service|consultancy|consultant|agency|agent|counsell?ing|counsell?or) (fees?|charges?)\b/.test(s) || (/\b(your|tutee( connect)?'?s?) (fees?|charges?|price|pricing)\b/.test(s) && !/\b(tuition|visa|universit\w*|colleges?|living|rent|accommodation|insurance|application)\b/.test(s)))
+      return 'This page doesn\'t list what our services cost, so I won\'t guess. The [profile evaluation](#contact) is free, and a counsellor can explain any costs then. If you meant the cost of studying in Poland, ask me about tuition or living costs.';
+    if (/\b(mars|jupiter|saturn|venus|pluto|outer space|world cup|ipl|premier league|bitcoin|crypto|cryptocurrenc\w*|stock market|share price|lottery|horoscope|recipes?|tell me a joke)\b/.test(s))
+      return 'That\'s outside what I can help with. I answer questions about studying in Poland, such as universities, courses, visas and working while you study, using what\'s on this page.';
+    // "Is studying in Poland free?": a direct answer, not the "free evaluation" slogan the page search would find.
+    // No figures and no eligibility rules: those depend on the university and the student (study.gov.pl).
+    if (/\b(free|for free|tuition.free|free of charge|no tuition|zero tuition)\b/.test(s) && /\b(stud\w*|tuition|education|universit\w*|degrees?|courses?|programmes?|programs?|fees?|polish)\b/.test(s) && !/\b(evaluation|consultation|counsell?\w*|advisor|materials?|mock|budget|callback|call|time)\b|language (courses?|classes?|lessons?)/.test(s))
+      return 'Not necessarily. Whether you pay tuition depends on the university, the programme, the language it is taught in and your own circumstances, so there is no single answer for everyone. Programmes taught in a foreign language, such as English, may charge fees (study.gov.pl, tuition fees page), while Polish doctoral schools charge no tuition. Tuition is separate from your **living costs**, which you cover yourself; for the residence permit you need to show you can pay for both. Your counsellor checks the actual fees for each programme on your shortlist.';
+    if (/\b(partner\w*|tie.?ups?|affiliat\w*|official representatives?|collaborat\w*)\b/.test(s) && /\b(universit\w*|colleges?|institutions?|institutes?|schools?|unis?|providers?)\b/.test(s) && !/\b(spouse|wife|husband|children|kids|family|visa)\b/.test(s))
+      return 'Our directory lists Polish institutions that can admit international students: those approved by the Ministry of the Interior, or exempt. Being on it doesn\'t mean an institution is a Tutee Connect partner. Your counsellor can answer questions about any university on your shortlist.';
+    if (/\b(reviews?|testimonials?|ratings?|feedback|scam)\b|students say|\b(do|did) (your )?(past |former )?students (say|think)\b/.test(s))
+      return 'We\'re still collecting verified reviews from our students, and we\'ll only publish ones they\'ve agreed to share. Until then, the fastest way to judge us is a [free evaluation](#contact): a counsellor will tell you honestly what Poland would take for your profile.';
+    if (/\b(tamil nadu|kerala|karnataka|telangana|andhra( pradesh)?|goa|gujarat|maharashtra|pondicherry|puducherry|chennai|bangalore|bengaluru|hyderabad|mumbai|ahmedabad|daman|dadra|andaman)\b/.test(s) && /\b(consulate|embassy|visa|apply|lodge|vfs|appointment|jurisdiction)\b/.test(s) && !/\boffices?\b/.test(s))
+      return 'If you live in Andhra Pradesh, Goa, Gujarat, Karnataka, Kerala, Maharashtra, Pondicherry, Tamil Nadu, Telangana, Daman and Diu, Dadra and Nagar Haveli or the Andaman and Nicobar Islands, your national visa falls under the **Consulate General of Poland in Mumbai**. Applications in its district are lodged through VFS Global visa centres, including Mumbai, Bangalore, Chennai, Hyderabad and Ahmedabad. Students in other states apply through the Embassy of Poland in New Delhi. Your counsellor confirms the current centre and appointment for you.';
+    if (/\b(apostil\w*|attest\w*|authenticat\w*|legali[sz]\w*|regional authentication|rac)\b/.test(s))
+      return 'If you apply from India, all your Indian educational documents must be **apostilled** under the Ministry of External Affairs procedure and also **authenticated by the Regional Authentication Centre** of the state where each was issued (Embassy of Poland in New Delhi). The embassy\'s checklist lists the full set of documents, and your counsellor checks your file before your appointment.';
+    return null;
+  }
   function needsCounsellor(q) {
     for (var i = 0; i < NEEDS_COUNSELLOR.length; i++) { var n = NEEDS_COUNSELLOR[i]; if (n[0].test(q) && (!n[1] || n[1].test(q))) return n[2]; }
     return '';
@@ -3021,6 +3287,16 @@
     if (/^ (hi|hello|hey|hii|hiya|namaste|good (morning|afternoon|evening)) /.test(q) && qt.length <= 2)
       return { text: "Hello! What would you like to know about studying in Poland? Try asking about visas, top universities, working while you study or bringing your family.", chips: ['Top universities in Poland', 'How do I get a Polish student visa?', 'Can I work while studying?'] };
     if (/ (thanks|thank you|thx|ty) /.test(q) && qt.length <= 3) return { text: "You're welcome! Ask me anything else about studying in Poland." };
+
+    var guar = guaranteeReply(asked);
+    if (guar) return { text: guar, acts: [ADVISOR], chips: ['Request a callback'], ctx: { uni: null } };
+    // "Which lenders do you partner with?" is a loan question, not about a spouse or partner
+    if (/\bpartner\w*/.test(asked) && /\b(lenders?|loans?|banks?|lending|financ\w*)\b/.test(asked)) {
+      var lk = KB.filter(function (e) { return e.keys.indexOf('lending partners') > -1; })[0];
+      if (lk) return kbReply(lk);
+    }
+    var extra = extraReply(asked);
+    if (extra) return { text: extra, acts: [ADVISOR], chips: ['Request a callback'], ctx: { uni: null } };
 
     var unsure = !namesLandmark(q) && !namesLandmark(asked) && (needsCounsellor(q) || needsCounsellor(asked));
     if (unsure) return { text: unsure + ' An advisor can check it for you, free: use the [free evaluation form](#contact) or ask me for a callback.', acts: [ADVISOR], chips: ['Request a callback'], ctx: { uni: null } };
@@ -3145,7 +3421,7 @@
   function enquireAbout(name) {
     shortlist.add(name);
     if ($('#contact [data-destination-input]')) { goToSection('contact'); return; }
-    window.location.href = './' + (shortlist.kept() ? '' : '?apply=' + encodeURIComponent(name)) + '#contact';
+    window.location.href = pageUrl('./' + (shortlist.kept() ? '' : '?apply=' + encodeURIComponent(name)) + '#contact');
   }
 
   function initChat() {
@@ -3212,11 +3488,11 @@
       if (a.go === 'callback') { send(a.label); return; }
       if (a.go === 'whatsapp') { track('whatsapp_click', { placement: 'chat' }); window.open(waHref, '_blank', 'noopener'); return; }
       if (a.go === 'contact') { if (window.tcSetCta) window.tcSetCta('chat'); close(); goToSection('contact'); return; }
-      if (a.go === 'directory') { close(); if (!smoothTo('directory')) window.location.href = './universities'; return; }
+      if (a.go === 'directory') { close(); if (!smoothTo('directory')) window.location.href = pageUrl('./universities'); return; }
       if (a.go === 'enquire') { close(); enquireAbout(a.name); return; }
       if (a.go === 'uni') {
         var u = unis().filter(function (x) { return x.name === a.name; })[0];
-        if (u) openUniDetail(u, { ctaLabel: 'Evaluate my profile for this university', onCta: function () { closeUniDetail(); close(); enquireAbout(u.name); } });
+        if (u) openUniDetail(u, { ctaLabel: 'Evaluate my profile', onCta: function (x) { closeUniDetail(); close(); enquireAbout(x.name); } });
       }
     }
     function setTyping(on) { typing.classList.toggle('hidden', !on); if (on) list.insertBefore(typing, null); list.scrollTop = list.scrollHeight; }
@@ -3356,6 +3632,35 @@
       }
     } catch (e) { /* storage unavailable */ }
     window.TC_chatAnswer = answer;   // handy for checking answers from the console
+
+    // "Ask Tutee AI" on a university's pop-up: open the chat and ask about that university.
+    // The reply is the full profile from the directory data, and follow-ups ("what does it
+    // teach?", "is it ranked?") then refer to it.
+    window.TC_askAboutUni = function (name) {
+      var u = unis().filter(function (x) { return x.name === name; })[0];
+      if (!u) return false;
+      open();
+      if (stage !== 'idle') stage = 'idle';
+      var q = 'Tell me about ' + displayName(u);
+      push('user', q);
+      if (chipRow) chipRow.classList.add('hidden');
+      $$('.chat-next', list).forEach(function (n) { n.remove(); });
+      var card = uniAnswer(u), city = cityOf(u.location);
+      var extra = [];
+      if (/research/i.test(u.type || '')) extra.push('It belongs to the Excellence Initiative: Research University (IDUB) programme.');
+      extra.push("Fees depend on the programme, so I won't quote a figure; an advisor can confirm the fee for your course, and whether it runs in English for your intake.");
+      var text = card.text + '\n\n' + extra.join('\n') + '\n\nAsk me what it teaches, how it ranks or about studying in ' + city + '.';
+      chatCtx.uni = u; chatCtx.city = city;
+      answered++;
+      setTyping(true);
+      setTimeout(function () {
+        setTyping(false);
+        push('assistant', text, card.acts);
+        suggest(['What does it teach?', 'Is it QS-ranked?', 'Universities in ' + city]);
+        save();
+      }, 650);
+      return true;
+    };
   }
 
   /* ------------------------------------------------------------------ *
@@ -3474,11 +3779,11 @@
     function showDetail(name) {
       var u = find(name);
       if (!u) return;
+      // prev / next walk through the current search results, in their current order
       openUniDetail(u, {
-        altLabel: function () { return selected.indexOf(name) > -1 ? 'Remove from shortlist' : 'Add to shortlist'; },
-        onAlt: function () { toggle(name); },
+        list: filtered.indexOf(u) > -1 ? filtered : null,
         ctaLabel: 'Apply to this university',
-        onCta: function () { if (selected.indexOf(name) < 0) toggle(name); closeUniDetail(); goApply(); }
+        onCta: function (x) { if (selected.indexOf(x.name) < 0) toggle(x.name); closeUniDetail(); goApply(); }
       });
     }
     // the Select button toggles the shortlist; anywhere else on a card opens its details
@@ -3609,7 +3914,7 @@
     // The shortlist is in storage already; only when storage is blocked does it ride in ?apply=.
     function goApply() {
       var list = selected.join(', ');
-      window.location.href = './' + (shortlist.kept() || !list ? '' : '?apply=' + encodeURIComponent(list)) + '#contact';
+      window.location.href = pageUrl('./' + (shortlist.kept() || !list ? '' : '?apply=' + encodeURIComponent(list)) + '#contact');
     }
     var proceed = $('[data-uni-proceed]');
     if (proceed) proceed.addEventListener('click', goApply);
@@ -3621,7 +3926,10 @@
       }
     });
 
-    if (tools) addScene(function () { tools.classList.toggle('stuck', tools.getBoundingClientRect().top <= (parseFloat(getComputedStyle(tools).top) || 0) + 1); });
+    if (tools) {
+      var toolsTop = cachedLayout(function () { return parseFloat(getComputedStyle(tools).top) || 0; });
+      addScene(function () { tools.classList.toggle('stuck', tools.getBoundingClientRect().top <= toolsTop() + 1); }, tools.parentNode);
+    }
 
     buildFacets();
     // arriving from the home page search: ?q=engineering
@@ -3631,6 +3939,10 @@
     applyFilter();
     paintSelection();
     if (startQ) setTimeout(toResults, 350);
+    // arriving from a university's pop-up on the home page: ?uni=<Polish name> opens it here
+    var startUni = '';
+    try { startUni = new URLSearchParams(location.search).get('uni') || ''; } catch (e) { /* old browser */ }
+    if (startUni && find(startUni)) setTimeout(function () { showDetail(startUni); }, 250);
   }
 
   /* ------------------------------------------------------------------ *
@@ -3686,9 +3998,9 @@
     ['Full-time students at approved or exempt universities need no work permit and face no hour limit', 'why-work'],
     ['Graduates can stay on for nine months to find work or start a business, with no sponsor required', 'poland-city'],
     ['227 approved institutions in 64 cities can admit international students', 'students-campus'],
-    ['Polish doctoral schools charge no tuition and award a scholarship to every full-time doctoral candidate', 'why-research'],
+    ['Polish doctoral schools charge no tuition, and doctoral candidates generally receive a scholarship', 'why-research'],
     ['A national visa to arrive, then a residence permit for studies: your first permit runs 15 months', 'unis/uw'],
-    ['Partners and children under 18 can join you after two years on consecutive permits', 'family'],
+    ['Your spouse and children under 18 can apply to join you after two years on consecutive permits', 'family'],
     ['EU long-term residence after five years, with each year of study counting as half', 'team-working']
   ];
   function initNewsTicker() {
@@ -3778,6 +4090,8 @@
       started = true; initChat();
     };
     ['pointerover', 'pointerdown', 'focusin', 'click'].forEach(function (t) { document.addEventListener(t, start, true); });
+    // a university pop-up's "Ask Tutee AI" starts it on demand
+    window.TC_startChat = function () { if (!started) { started = true; initChat(); } };
   }
   var queue = [
     initCtaCarry, initReveal, initHScroll, initRail, initMarquees, function () { initServices(window.PL_SERVICES || []); }, initSkyline, initDirectory, initNewsTicker,
