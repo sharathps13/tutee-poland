@@ -39,7 +39,7 @@ const paragraphs = (desc) => String(desc || '').split(/\n{2,}/).map((p) => '<p>'
 /* ---------------------------------------------------------------- services */
 // mirrors svcCopy() in main.js
 const svcCopy = (s, on) => '<div class="dial-copy' + (on ? ' on' : '') + '" data-svc-copy>'
-  + '<p class="dial-tag">' + esc(s.tagline) + '</p><h3>' + esc(s.title) + '</h3>'
+  + '<p class="dial-tag">' + (s.badge ? '<span class="dial-badge">' + esc(s.badge) + '</span>' : '') + esc(s.tagline) + '</p><h3>' + esc(s.title) + '</h3>'
   + '<div class="dial-body">' + paragraphs(s.desc) + '</div></div>';
 
 /* --------------------------------------------------------------- directory */

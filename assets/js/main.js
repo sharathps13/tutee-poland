@@ -251,6 +251,8 @@
         was = cur;
         dots.forEach(function (d, i) { d.classList.toggle('active', i === cur); });
         rail.classList.toggle('dark', sections[cur].hasAttribute('data-dark'));
+        // a section with a sticky card under the rail (How it works) keeps the label for hover only
+        rail.classList.toggle('quiet', sections[cur].hasAttribute('data-rail-quiet'));
       }
       var show = y > LAYOUT.vh * 0.6;
       if (show !== wasShow) { wasShow = show; rail.classList.toggle('show', show); }
@@ -384,7 +386,7 @@
     var io = new IntersectionObserver(function (es) {
       es.forEach(function (e) { e.target.classList.toggle('idle', !e.isIntersecting); });
     }, { rootMargin: '200px 0px' });
-    $$('main > section, .dir-body, .contact, .footer').forEach(function (s) { io.observe(s); });
+    $$('main > section, .dir-body, .contact, .footer, .tcf').forEach(function (s) { io.observe(s); });
   }
 
   /* Magnetic buttons + the cursor-following fill. */
@@ -1418,7 +1420,7 @@
   // one service's words in the panel; scripts/build-static.js writes the same markup into index.html
   function svcCopy(s, on) {
     return '<div class="dial-copy' + (on ? ' on' : '') + '" data-svc-copy>' +
-      '<p class="dial-tag">' + esc(s.tagline) + '</p><h3>' + esc(s.title) + '</h3>' +
+      '<p class="dial-tag">' + (s.badge ? '<span class="dial-badge">' + esc(s.badge) + '</span>' : '') + esc(s.tagline) + '</p><h3>' + esc(s.title) + '</h3>' +
       '<div class="dial-body">' + paragraphs(s.desc) + '</div></div>';
   }
 
@@ -1712,10 +1714,15 @@
     $('[data-ud-ai]', el).addEventListener('click', function () {
       var name = udU && udU.name;
       closeUniDetail();
-      if (!window.TC_askAboutUni && window.TC_startChat) window.TC_startChat();
-      if (name && window.TC_askAboutUni) window.TC_askAboutUni(name);
+      if (name) askAiAboutUni(name);
     });
     return el;
+  }
+
+  // open Tutee AI (starting it if it hasn't been yet) and ask about one university
+  function askAiAboutUni(name) {
+    if (!window.TC_askAboutUni && window.TC_startChat) window.TC_startChat();
+    if (window.TC_askAboutUni) window.TC_askAboutUni(name);
   }
 
   // the shortlist button says whether this university is on the shared shortlist
@@ -1925,8 +1932,10 @@
         '<div class="sc-meta"><span><svg viewBox="0 0 24 24"><use href="#i-pin"/></svg>' + esc(cityOf(u.location)) + '</span>' +
           '<span><b>' + esc(u.programmes) + '</b> programmes</span></div>' +
         '<div class="sc-fields">' + fieldsOf(u).map(function (f) { return '<span' + (f === field ? ' class="hit"' : '') + '>' + esc(f) + '</span>'; }).join('') + '</div>' +
-        '<div class="sc-foot"><span class="sc-acts"><button type="button" class="sel-btn" data-sky-pick aria-pressed="false"></button>' +
-          '<button type="button" class="sc-more" data-sky-open>Full details <svg width="16" height="16"><use href="#i-arrow"/></svg></button></span>' +
+        // Ask Tutee AI is the card's main action (a pre-written question about this university);
+        // Shortlist adds it to the pass. Clicking the photo again still opens the full details.
+        '<div class="sc-foot"><span class="sc-acts"><button type="button" class="sc-more sc-ask" data-sky-ask>Ask Tutee AI <svg width="16" height="16"><use href="#i-arrow"/></svg></button>' +
+          '<button type="button" class="sel-btn" data-sky-pick aria-pressed="false"></button></span>' +
           (ph ? '<p class="sc-credit">Photo: ' + esc(ph[2]) + ' (' + ph[3] + ')</p>' : '') + '</div>';
       paintPicks();
     }
@@ -2068,6 +2077,7 @@
     card.addEventListener('mouseleave', function () { hovering = false; });
     card.addEventListener('click', function (e) {
       if (e.target.closest('[data-sky-open]')) open(active);
+      else if (e.target.closest('[data-sky-ask]')) askAiAboutUni(unis[active].name);
       else if (e.target.closest('[data-sky-pick]')) shortlistUni(active);
     });
 
@@ -2240,7 +2250,7 @@
       }
       return { ok: true };
     },
-    state: function (v) { return v ? { ok: true } : { ok: false, msg: 'Please tell us where you live.' }; },
+    state: function (v) { return v ? { ok: true } : { ok: false, msg: 'Please choose India, UAE or Other.' }; },
     phone: function (v, iso) {
       var c = country(iso), min = c[3][0], max = c[3][1];
       var raw = v.trim();
@@ -2374,33 +2384,41 @@
       if (fields.phone.touched || fields.phone.input.value) check('phone', true);
     });
     var fields = {};
-    [['name', 'input[name="name"]'], ['email', 'input[name="email"]'], ['phone', 'input[name="phone_number"]'], ['state', 'select[name="state"]']].forEach(function (p) {
+    // "Where do you live?" is three pills (radio buttons): the group is checked as one field
+    [['name', 'input[name="name"]'], ['email', 'input[name="email"]'], ['phone', 'input[name="phone_number"]'], ['state', '[name="state"]']].forEach(function (p) {
       var input = $(p[1], form);
       if (!input) return;
+      var radios = input.type === 'radio' ? $$(p[1], form) : null;
       var box = input.closest('.field');
       var msg = document.createElement('p');
       msg.className = 'field-msg';
       msg.id = (input.id || p[0] + Math.random().toString(36).slice(2, 7)) + '-msg';
       msg.setAttribute('aria-live', 'polite');
       box.appendChild(msg);
-      if (input.tagName !== 'SELECT') {   // a dropdown keeps its own chevron in that corner
+      if (input.tagName !== 'SELECT' && !radios) {   // a dropdown keeps its own chevron in that corner
         var mark = document.createElement('span');
         mark.className = 'vmark';
         mark.setAttribute('aria-hidden', 'true');
         input.parentNode.appendChild(mark);
       }
-      input.setAttribute('aria-describedby', msg.id);
-      fields[p[0]] = { input: input, box: box, msg: msg, touched: false };
+      (radios ? box : input).setAttribute('aria-describedby', msg.id);
+      fields[p[0]] = { input: input, radios: radios, box: box, msg: msg, touched: false };
     });
+    function valueOf(f) {
+      if (!f.radios) return f.input.value;
+      var on = f.radios.filter(function (r) { return r.checked; })[0];
+      return on ? on.value : '';
+    }
 
     function check(key, show) {
       var f = fields[key];
       if (!f) return true;
-      var res = RULES[key](f.input.value, picker ? picker.iso() : 'in');
+      var v = valueOf(f);
+      var res = RULES[key](v, picker ? picker.iso() : 'in');
       var showErr = show && !res.ok;
-      f.box.classList.toggle('is-valid', res.ok && f.input.value.trim() !== '');
+      f.box.classList.toggle('is-valid', res.ok && v.trim() !== '');
       f.box.classList.toggle('is-invalid', showErr);
-      f.input.setAttribute('aria-invalid', String(showErr));
+      (f.radios ? f.box : f.input).setAttribute('aria-invalid', String(showErr));
       f.msg.innerHTML = '';
       f.msg.className = 'field-msg';
       if (showErr) { f.msg.textContent = res.msg; f.msg.classList.add('err'); }
@@ -2418,6 +2436,10 @@
 
     Object.keys(fields).forEach(function (key) {
       var f = fields[key];
+      if (f.radios) {
+        f.radios.forEach(function (r) { r.addEventListener('change', function () { f.touched = true; check(key, true); }); });
+        return;
+      }
       f.input.addEventListener('blur', function () { if (f.input.value.trim()) f.touched = true; check(key, f.touched); });
       f.input.addEventListener('change', function () { f.touched = true; check(key, true); });
       f.input.addEventListener('input', function () {
@@ -2447,7 +2469,7 @@
         var f = fields[key];
         f.touched = false;
         f.box.classList.remove('is-valid', 'is-invalid');
-        f.input.removeAttribute('aria-invalid');
+        (f.radios ? f.box : f.input).removeAttribute('aria-invalid');
         f.msg.textContent = ''; f.msg.className = 'field-msg';
       });
       if (picker) picker.reset();
@@ -2598,7 +2620,7 @@
         data.page = enquiryPage();
         Object.keys(UTM).forEach(function (k) { data[k] = UTM[k]; });
 
-        var label = btn ? btn.textContent : '';
+        var label = btn ? btn.innerHTML : '';
         if (btn) { btn.disabled = true; btn.textContent = 'Submitting…'; }
 
         fetch(ENQUIRY_ENDPOINT, {
@@ -2619,7 +2641,7 @@
             }
           })
           .catch(function () { status('error', 'Network error. Please check your connection and try again.'); })
-          .then(function () { if (btn) { btn.disabled = false; btn.textContent = label; } });
+          .then(function () { if (btn) { btn.disabled = false; btn.innerHTML = label; } });
       });
     });
 
@@ -2792,7 +2814,7 @@
   var ADVISOR = { label: 'Talk to an advisor', go: 'contact' };
   var KB = [
     { keys: ['visa', 'student visa', 'national visa', 'type d', 'visa process', 'get visa', 'apply visa', 'visa d', 'residence permit', 'karta pobytu', 'temporary residence', 'mos', 'voivodeship', 'consulate'],
-      a: "Getting a Polish student visa takes three steps:\n• **Check the university**: it must be approved by the Ministry of the Interior (MSWiA) to admit foreigners, or exempt. Without that, no residence permit can be issued.\n• **National visa (type D)**: with your admission decision, apply at the Polish consulate showing your funds, travel medical insurance and accommodation.\n• **Residence permit**: after you arrive, file for the temporary residence permit for studies through the MOS system and attend the voivodeship office in person.\n\nWe guide you through every step and help you build a complete file; the visa decision itself rests with the consul." },
+      a: "Getting a Polish student visa takes three steps:\n• **Check the university**: it must be approved by the Ministry of the Interior (MSWiA) to admit foreigners, or exempt. Without that, no residence permit can be issued.\n• **National visa (type D)**: with your admission decision, apply at the Polish consulate showing your funds, travel medical insurance and accommodation.\n• **Residence permit**: after you arrive, file for your temporary residence permit for studies in Poland; we handle the documentation with you.\n\nWe guide you through every step and help you build a complete file; the visa decision itself rests with the consul." },
     { keys: ['mswia', 'approved', 'approval', 'ministry of the interior', 'exempt', 'approved list', 'legal', 'legally admit', 'admit international'],
       a: "A university must be **approved by the Ministry of the Interior (MSWiA)** to admit foreigners, or be exempt from that requirement. Otherwise a residence permit for studies cannot be issued. Every one of the **227 institutions** in our directory is approved or exempt, and we verify this before you commit.", acts: [{ label: 'Browse the 227 institutions', go: 'directory' }] },
     { keys: ['work', 'part time', 'job', 'jobs', 'earn', 'working hours', 'hours', 'weekly cap', 'hour limit', 'work permit', 'work while', 'earn while you learn', 'salary', 'income'],
@@ -2812,7 +2834,10 @@
     { keys: ['scholarships and loans', 'funding', 'fund my', 'pay for', 'finance my', 'afford'],
       a: "Three ways to fund your Polish degree:\n• **Scholarships and grants**: NAWA programmes for foreign students (when a call is open), university merit scholarships and bursaries.\n• **Education loans**: collateral and non-collateral, covering tuition, accommodation and living costs.\n• **Earn while you learn**: full-time students can work with no work permit and no weekly cap.\n\nAsk me about any one of them for details." },
     { keys: ['cost', 'costs', 'fee', 'fees', 'tuition', 'expensive', 'cheap', 'affordable', 'budget', 'price', 'how much', 'living cost', 'cost of living'],
-      a: "Tuition fees in Poland depend on the university and the programme, and programmes taught in a foreign language may charge fees; doctoral schools charge no tuition. Exact fees aren't listed on this page. For the residence permit you'll need to show you can cover **living costs, tuition and a return journey**.\n\nFor exact figures for your course, an advisor can help.", acts: [ADVISOR] },
+      a: "What makes up your budget:\n• **Tuition**: for English-taught degrees at public universities it depends on the field (medical and select technical programmes run higher; doctoral schools generally charge no tuition).\n• **Living costs**: depend on the city, with Warsaw at the upper end and cities like Poznań, Wrocław or Toruń lower.\n• **Visa**: the national D-type study visa has its own fee, plus VFS charges. Visa files show you can cover monthly living costs and rent, your tuition and a return journey.\n\nFigures vary by university and city; an advisor can build your personal budget in INR or AED, free.", acts: [ADVISOR] },
+    // the news bar's "Ask Tutee AI about Poland updates": the rule changes already stated on this page
+    { keys: ['latest', 'updates', 'update', 'news', "what's new", 'whats new', 'recent changes', 'new rules', 'rule changes', 'changes'],
+      a: "Recent changes worth knowing, as covered on this page:\n• **Language**: since 1 August 2025, non-EU applicants generally need at least **B2** proof from Poland's accepted ministerial list.\n• **School certificates**: since 1 July 2025, first-cycle and long-cycle applicants with non-EU/OECD/EFTA school certificates (other than IB) need written academic-recognition confirmation from Poland's national agency.\n• **Work rights**: full-time students at public academic universities or approved private institutions work with no work permit and no weekly hour cap; part-time and non-degree postgraduate courses need a permit.\n• **Minimum pay**: the statutory minimum hourly rate on civil contracts rises again from **1 January 2027**.\n\nThe news bar on this page links to the latest headlines from their publishers. Rules change, so your counsellor confirms what applies to you.", acts: [ADVISOR] },
     { keys: ['proof of funds', 'funds', 'bank balance', 'maintenance', 'financial requirement', 'show money', 'sponsor', 'bank statement'],
       a: "For the national visa and the residence permit you must show you can cover **your living costs, your tuition and a return journey**. Our processing team helps you build a compelling financial and sponsor file. The exact amount depends on your case, so an advisor can work it out with you.", acts: [ADVISOR] },
     { keys: ['ielts', 'toefl', 'pte', 'duolingo', 'english test', 'language test', 'english', 'gmat', 'language requirement', 'score', 'band', 'cambridge'],
@@ -2824,7 +2849,7 @@
     { keys: ['accommodation', 'housing', 'hostel', 'dorm', 'dormitory', 'rent', 'flat', 'apartment', 'pre departure', 'pre-departure', 'packing', 'briefing'],
       a: "Yes. We partner with student housing providers to find **safe, comfortable living spaces near your campus**, and run **pre-departure briefings** on Polish culture, academic expectations, packing lists and immigration procedures." },
     { keys: ['post landing', 'post-landing', 'after arrival', 'arrive', 'arrival', 'pesel', 'gmina', 'bank account', 'health insurance', 'insurance', 'register'],
-      a: "Once you land, your dedicated consultant helps with:\n• secure off-campus accommodation\n• registering your residence with the gmina\n• applying for your **PESEL** number\n• filing your temporary residence permit through the **MOS** system\n• putting **health insurance** in place\n• finding permitted part-time jobs\n• opening a Polish current account" },
+      a: "Once you land, your dedicated consultant helps with:\n• secure off-campus accommodation\n• municipal address registration and your **PESEL** number\n• your **temporary residence permit** documentation\n• putting **health insurance** in place\n• finding permitted part-time jobs\n• opening a Polish current account" },
     { keys: ['why poland', 'why study', 'benefits', 'advantages', 'is poland good', 'reasons', 'worth it', 'good option'],
       a: "Why Poland:\n• **World-ranked universities**: 20 Polish institutions are in the QS World University Rankings 2027.\n• **Study inside the European Union** (recognition of your degree abroad depends on each country's rules).\n• **Nine-month graduate permit** with no sponsor needed.\n• **Work with no weekly cap** for full-time students.\n• **Practical, hands-on teaching**.\n• **Doctoral schools with no tuition**: doctoral candidates generally receive a scholarship, subject to conditions." },
     { keys: ['excellence initiative', 'idub', 'research university', 'research universities'],
@@ -2839,6 +2864,10 @@
       a: "Tutee Connect are Poland education experts. We review every profile against what Polish universities and consulates ask for, plan the right pathway with you and help you build a complete visa file. We don't quote a visa success rate: each decision rests with the consul. The **first consultation is free**, and we have offices in **Chennai and Dubai**." },
     { keys: ['services', 'your services', 'what do you do', 'what do you offer'],
       a: '__SERVICES__' },
+    // 19 Dec 2026: the How it works section (#how). Phrase keys only, so visa, work and application questions keep their own answers.
+    { keys: ['how it works', 'how does it work', 'how does this work', 'how do you work', 'how does tutee connect work', 'the process', 'your process', 'step by step', 'how do i start', 'where do i start', 'how to start', 'get started', 'how to get started', 'first step'],
+      a: "**How it works: seven steps, one counsellor.**\n• **1. Free career consultation**: your profile and the pathways open to you, with a briefing for your family\n• **2. Language test**: preparation for the test your universities accept, then your official test date\n• **3. University shortlist**: only MSWiA-approved or exempt institutions\n• **4. Documents and applications**: motivation letter, references, transcripts and apostilled certificates\n• **5. Loans and scholarships**: partner lenders, NAWA and university scholarships, and your maintenance-funds file\n• **6. National visa (type D)**: e-Konsulat, then a Visa Application Centre in India or the Polish Embassy in Abu Dhabi; the decision rests with the consul\n• **7. Arrival in Poland**: gmina registration, PESEL, your temporary residence permit through MOS, insurance and a current account\n\nSee them on the page in [How it works](#how). Step one is free.",
+      acts: [{ label: 'Evaluate my profile', go: 'contact' }, { label: 'Request a callback', go: 'callback' }] },
     { keys: ['evaluate', 'evaluation', 'evaluate my profile', 'profile', 'counselling', 'counseling', 'consultation', 'book', 'appointment', 'talk to', 'advisor', 'adviser', 'counsellor', 'counselor', 'speak to'],
       a: "The **free profile evaluation** is right on this page: fill in the Profile Pass form (name, phone and email) and an expert counsellor builds your specific route map to study in Poland, at no cost. Or I can take your details here and have a counsellor call you back.", acts: [{ label: 'Request a callback', go: 'callback' }, { label: 'Open the free evaluation form', go: 'contact' }, { label: 'WhatsApp us', go: 'whatsapp' }] },
     { keys: ['refusal', 'refused', 'rejected', 'rejection', 'previous refusal', 'visa refusal', 'visa refused', 'visa rejected', 'denied', 'visa reject'],
@@ -2977,6 +3006,7 @@
     }
     $$('.acc-item').forEach(function (i) { add(($('.acc-q', i) || i).textContent.replace(/^\s*\d+/, ''), ($('.acc-a', i) || i).textContent); });
     $$('.why-card').forEach(function (c) { add(($('h3', c) || c).textContent, ($('p', c) || c).textContent); });
+    $$('.how .step').forEach(function (c) { add('How it works: ' + ($('h3', c) || c).textContent, ($('.how-copy p', c) || c).textContent + ' ' + ($('.how-stamp', c) || c).textContent); });
     $$('.stack-card').forEach(function (c) { add(($('h3', c) || c).textContent, ($('.copy', c) || c).textContent); });
     $$('[data-bx-tile]').forEach(function (c) { add(($('.bnc-title', c) || c).textContent, c.textContent.replace(/\s+/g, ' ')); });
     FAM_STAGES.forEach(function (s) { add('Family migration: ' + s.name, s.status + '. ' + s.text); });
@@ -3154,6 +3184,7 @@
   // what to ask next after a knowledge-base answer, keyed by its first key
   var KB_NEXT = {
     'visa': ['Can I work while studying?', 'What happens after graduation?', 'Do I need IELTS?'],
+    'how it works': ['How do I get a Polish student visa?', 'Scholarships and loans'],
     'mswia': ['How do I get a Polish student visa?', 'Top universities in Poland'],
     'work': ['Can I stay after graduation?', 'Can my family join me?'],
     'after graduation': ['What is the EU Blue Card?', 'How do I get permanent residence?'],
@@ -3268,7 +3299,7 @@
     if (/\b(partner\w*|tie.?ups?|affiliat\w*|official representatives?|collaborat\w*)\b/.test(s) && /\b(universit\w*|colleges?|institutions?|institutes?|schools?|unis?|providers?)\b/.test(s) && !/\b(spouse|wife|husband|children|kids|family|visa)\b/.test(s))
       return 'Our directory lists Polish institutions that can admit international students: those approved by the Ministry of the Interior, or exempt. Being on it doesn\'t mean an institution is a Tutee Connect partner. Your counsellor can answer questions about any university on your shortlist.';
     if (/\b(reviews?|testimonials?|ratings?|feedback|scam)\b|students say|\b(do|did) (your )?(past |former )?students (say|think)\b/.test(s))
-      return 'We\'re still collecting verified reviews from our students, and we\'ll only publish ones they\'ve agreed to share. Until then, the fastest way to judge us is a [free evaluation](#contact): a counsellor will tell you honestly what Poland would take for your profile.';
+      return 'The [student reviews](#testimonials) on this page are excerpts from five-star reviews on Tutee Connect\'s Google listing, in the students\' own words. They come from across our study-abroad work, and none of them is about Poland yet. You can read every review on Tutee Connect\'s Google listing, or book a [free evaluation](#contact): a counsellor will tell you honestly what Poland would take for your profile.';
     if (/\b(tamil nadu|kerala|karnataka|telangana|andhra( pradesh)?|goa|gujarat|maharashtra|pondicherry|puducherry|chennai|bangalore|bengaluru|hyderabad|mumbai|ahmedabad|daman|dadra|andaman)\b/.test(s) && /\b(consulate|embassy|visa|apply|lodge|vfs|appointment|jurisdiction)\b/.test(s) && !/\boffices?\b/.test(s))
       return 'If you live in Andhra Pradesh, Goa, Gujarat, Karnataka, Kerala, Maharashtra, Pondicherry, Tamil Nadu, Telangana, Daman and Diu, Dadra and Nagar Haveli or the Andaman and Nicobar Islands, your national visa falls under the **Consulate General of Poland in Mumbai**. Applications in its district are lodged through VFS Global visa centres, including Mumbai, Bangalore, Chennai, Hyderabad and Ahmedabad. Students in other states apply through the Embassy of Poland in New Delhi. Your counsellor confirms the current centre and appointment for you.';
     if (/\b(apostil\w*|attest\w*|authenticat\w*|legali[sz]\w*|regional authentication|rac)\b/.test(s))
@@ -3632,6 +3663,13 @@
       }
     } catch (e) { /* storage unavailable */ }
     window.TC_chatAnswer = answer;   // handy for checking answers from the console
+    // Buttons with data-ask-ai="question" open the chat and ask it (see initAskAi()).
+    window.TC_ask = function (q) {
+      if (!q) { open(); return; }
+      open();
+      if (stage !== 'idle') stage = 'idle';
+      send(q);
+    };
 
     // "Ask Tutee AI" on a university's pop-up: open the chat and ask about that university.
     // The reply is the full profile from the directory data, and follow-ups ("what does it
@@ -3641,14 +3679,16 @@
       if (!u) return false;
       open();
       if (stage !== 'idle') stage = 'idle';
-      var q = 'Tell me about ' + displayName(u);
+      var q = 'Tell me about studying at ' + displayName(u) + ' \u2014 English programmes, tuition fees, scholarships, and work-right status.';
       push('user', q);
       if (chipRow) chipRow.classList.add('hidden');
       $$('.chat-next', list).forEach(function (n) { n.remove(); });
       var card = uniAnswer(u), city = cityOf(u.location);
       var extra = [];
       if (/research/i.test(u.type || '')) extra.push('It belongs to the Excellence Initiative: Research University (IDUB) programme.');
-      extra.push("Fees depend on the programme, so I won't quote a figure; an advisor can confirm the fee for your course, and whether it runs in English for your intake.");
+      extra.push("**English programmes & fees:** these depend on the programme, so I won't quote a figure; an advisor can confirm the fee for your course, and whether it runs in English for your intake.");
+      extra.push('**Scholarships:** ask about the university\'s own awards and the NAWA calls open to you; we check your eligibility for free.');
+      extra.push('**Work rights:** full-time students at public academic universities or approved private institutions can work with no work permit and no weekly hour cap. Part-time and non-degree postgraduate courses (including many MBAs) need a work permit, so we confirm the status of your programme before you enrol.');
       var text = card.text + '\n\n' + extra.join('\n') + '\n\nAsk me what it teaches, how it ranks or about studying in ' + city + '.';
       chatCtx.uni = u; chatCtx.city = city;
       answered++;
@@ -3697,6 +3737,9 @@
 
     var PAGE = 24, shown = PAGE, filtered = all, selected = shortlist.all();
     var typeF = '', regionF = '', cityF = '', sortF = 'rank';
+    /* Smart search (uni-search.js): Polish and English names, initials, courses and degree codes, cities in any spelling,
+       typos; best match first unless a sort was picked after typing. Without it, the word search below still works. */
+    var US = window.TC_uniSearch, found = null, sortPicked = false, lastQ = '', usHint = $('[data-us-hint]');
 
     /* Diacritic-folded search. "ł" does not decompose under NFD (the stroke is
        part of the letter), so it is mapped explicitly: "Lodz" finds "Łódź".
@@ -3717,8 +3760,8 @@
       return '<article class="u-card' + (u.ranked ? ' ranked' : '') + (on ? ' sel' : '') + '" style="--i:' + i + '" data-name="' + esc(u.name) + '" tabindex="0" aria-haspopup="dialog">' +
         '<div class="top"><div class="rank">' + rankLabel(u) + '<small>' + (u.ranked ? 'in Poland' : 'Unranked') + '</small></div>' +
           '<span class="type' + (u.type === 'Research University' ? ' res' : '') + '">' + esc(u.type) + '</span></div>' +
-        '<h3>' + esc(u.name) + '</h3>' +
-        (en ? '<p class="en">' + esc(en) + '</p>' : '') +
+        '<h3>' + (US && found ? US.mark(u.name, found) : esc(u.name)) + '</h3>' +
+        (en ? '<p class="en">' + (US && found ? US.mark(en, found) : esc(en)) + '</p>' : '') +
         '<div class="loc"><svg viewBox="0 0 24 24"><use href="#i-pin"/></svg>' + esc(u.location) + '</div>' +
         '<div class="tags">' + fields.slice(0, 2).map(function (f) { return '<span>' + esc(f) + '</span>'; }).join('') +
           (fields.length > 2 ? '<span class="more">+' + (fields.length - 2) + '</span>' : '') + '</div>' +
@@ -3824,14 +3867,21 @@
         if (typeF && typeF !== 'ranked' && u.type !== typeF) return false;
         if (regionF && regionOf(u.location) !== regionF) return false;
         if (cityF && cityOf(u.location) !== cityF) return false;
-        return !terms.length || matches(u, terms);
+        return !!US || !terms.length || matches(u, terms);
       });
+      if (q && !lastQ) sortPicked = false;
+      lastQ = q;
+      found = US ? US.find(filtered, q) : null;
+      if (found) filtered = found.list;
+      var best = !!(found && found.toks.length && !sortPicked);
       var byName = function (a, b) { return a.name.localeCompare(b.name, 'pl'); };
-      if (sortF === 'name') filtered.sort(byName);
+      if (best) { /* best match first, as found */ }
+      else if (sortF === 'name') filtered.sort(byName);
       else if (sortF === 'programmes') filtered.sort(function (a, b) { return (parseInt(b.programmes, 10) || 0) - (parseInt(a.programmes, 10) || 0) || byName(a, b); });
       else filtered.sort(function (a, b) { return (a.ranked ? a.rank : 1e4) - (b.ranked ? b.rank : 1e4); });   // stable: unranked keep data order
       shown = PAGE;
       renderGrid(false);
+      if (usHint && US) usHint.textContent = US.status(filtered.length, found, best);
       $$('.city', mapG || document.createElement('g')).forEach(function (g) { g.classList.toggle('sel', g.getAttribute('data-city') === cityF); g.classList.toggle('on', g.getAttribute('data-city') === cityF); });
     }
 
@@ -3892,7 +3942,11 @@
       });
     });
     if (regionSel) regionSel.addEventListener('change', function () { regionF = regionSel.value; cityF = ''; applyFilter(); });
-    if (sortSel) sortSel.addEventListener('change', function () { sortF = sortSel.value; applyFilter(); });
+    if (sortSel) sortSel.addEventListener('change', function () { sortF = sortSel.value; sortPicked = true; applyFilter(); });
+    // quick course chips and the "/" key (uni-search.js); a chip searches and shows the results. ?q= links are read below.
+    if (US && search) US.wire({ input: search, chips: $('[data-us-chips]'), deepLink: false, run: function () {
+      sortPicked = false; applyFilter(); toResults();
+    } });
     $$('[data-jump-directory]').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); smoothTo('directory'); }); });
 
     var debounce = null;
@@ -4015,15 +4069,22 @@
       var d = Math.round(h / 24);
       return d === 1 ? 'yesterday' : d + ' days ago';
     }
+    // a live headline links to the publisher's own article (new tab, nofollow): "Headline · Publisher ↗"
     function item(n) {
-      return '<span class="news-item"><img src="' + esc(n.img) + '" alt="" width="26" height="26" loading="lazy" decoding="async">' +
-        '<b>' + esc(n.title) + '</b><small>' + esc([n.source, n.date ? ago(n.date) : ''].filter(Boolean).join(' · ')) + '</small></span>';
+      var inner = '<img src="' + esc(n.img) + '" alt="" width="26" height="26" loading="lazy" decoding="async">' +
+        '<b>' + esc(n.title) + '</b><small>' + esc([n.source, n.date ? ago(n.date) : ''].filter(Boolean).join(' · ')) +
+        (n.url ? ' <span aria-hidden="true">↗</span>' : '') + '</small>';
+      return n.url
+        ? '<a class="news-item" href="' + esc(n.url) + '" target="_blank" rel="noopener nofollow">' + inner + '<span class="sr-only"> (' + esc(n.source) + ', opens in a new tab)</span></a>'
+        : '<span class="news-item">' + inner + '</span>';
     }
     function paint(items, live) {
       if (!items.length) return;
       var row = items.map(item).join('');
       // two copies side by side; the track slides by one copy and loops seamlessly
       track.innerHTML = '<div class="news-set">' + row + '</div><div class="news-set" aria-hidden="true">' + row + '</div>';
+      // the second copy is only there for the loop: keep its links out of the tab order
+      $$('.news-set[aria-hidden] a', track).forEach(function (a) { a.tabIndex = -1; });
       root.classList.toggle('is-live', !!live);
       label.textContent = live ? 'Live · Poland news' : 'Poland updates';
       frame(function () {
@@ -4042,6 +4103,9 @@
         // only plain headlines with one of this site's own photos are shown
         var items = j && Array.isArray(j.items) ? j.items.filter(function (n) {
           return n && typeof n.title === 'string' && n.title && /^\.\/assets\/img\/photos\/[\w-]+(\/[\w-]+)?\.webp$/.test(n.img || '');
+        }).map(function (n) {
+          // only a plain https link to the article is kept
+          return { title: n.title, source: n.source, date: n.date, img: n.img, url: /^https:\/\/[^\s"<>]+$/.test(n.url || '') ? n.url : '' };
         }) : [];
         if (items.length >= 3) paint(items, true);
       })
@@ -4093,8 +4157,18 @@
     // a university pop-up's "Ask Tutee AI" starts it on demand
     window.TC_startChat = function () { if (!started) { started = true; initChat(); } };
   }
+  // Buttons carrying data-ask-ai="question" (Explore all 227, the news bar) open Tutee AI with that question
+  function initAskAi() {
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-ask-ai]');
+      if (!b) return;
+      e.preventDefault();
+      if (!window.TC_ask && window.TC_startChat) window.TC_startChat();
+      if (window.TC_ask) window.TC_ask(b.getAttribute('data-ask-ai'));
+    });
+  }
   var queue = [
-    initCtaCarry, initReveal, initHScroll, initRail, initMarquees, function () { initServices(window.PL_SERVICES || []); }, initSkyline, initDirectory, initNewsTicker,
+    initAskAi, initCtaCarry, initReveal, initHScroll, initRail, initMarquees, function () { initServices(window.PL_SERVICES || []); }, initSkyline, initDirectory, initNewsTicker,
     initStack, initSteps, initBento, initParallax, initClipGrow, initFaq, initForms, initShortlistTray, initGlowWord,
     initButtons, initFlagCursor, initIdleSections, initFabTuck, startChatLater, initSceneLoop
   ];

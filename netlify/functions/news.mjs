@@ -1,7 +1,7 @@
 /**
  * Live Poland news for the homepage news bar — Netlify Functions (v2, ESM).
  *
- * GET /api/news -> { updated, items: [{ title, source, date, img }] }
+ * GET /api/news -> { updated, items: [{ title, source, date, img, url }] }
  *
  * Reads English-language Polish news feeds server-side (Notes from Poland, its
  * education and business sections, and PolandWeekly, which only cover Poland,
@@ -12,9 +12,11 @@
  * party-politics stories, and pairs each headline with one of the site's own
  * photos (assets/img/photos/, the .webp copies the page already shows).
  *
- * The page never loads anything from those sites: headlines are plain text
- * (no outbound links) and every image is same-origin, which keeps the strict
- * CSP (connect-src 'self', img-src 'self') intact. Responses are cached at
+ * The page never loads anything from those sites: every image is same-origin,
+ * which keeps the strict CSP (connect-src 'self', img-src 'self') intact. Each
+ * headline carries the publisher's canonical article URL (the feed's <link>),
+ * which the page shows as "Headline · Publisher ↗" opening in a new tab with
+ * rel="noopener nofollow" (Dec 2026 copy spec). Responses are cached at
  * Netlify's edge for 30 minutes, so the feeds are read a couple of times an
  * hour at most, however busy the page is.
  *
@@ -51,11 +53,17 @@ const POLISH = /\b(poland|polish|poles|warsaw|warszawa|krakow|cracow|wroclaw|gda
 // The site quotes no prices, so headlines with a money amount are left out.
 const MONEY = /[€$£]\s?\d|\d\s?(?:z[lł]|pln|eur|usd)\b|\b\d+(?:[.,]\d+)?\s*(?:million|billion|bn|trillion)\b|\b(?:z[lł]oty|euros?|dollars?)\b/i;
 
+// Corporate PR and franchising stories (e.g. "Xtreme Brands" franchise launches) are not news for students.
+const PROMO = /\b(franchis\w*|xtreme brands|press release|sponsored|partner content|advertorial)\b/i;
+
 // Stories that don't belong on a study-abroad page: crime, courts, war, tragedy, party politics.
 const BLOCK = /\b(murder\w*|kill\w*|dead|death\w*|died|dies|assault\w*|rape\w*|stab\w*|shoot\w*|shot|crime\w*|criminal\w*|police|arrest\w*|detain\w*|charged|convict\w*|court\w*|judge\w*|tribunal|prosecut\w*|prison\w*|sentenc\w*|trial|witness\w*|drug\w*|war|wars|wwii|holocaust|bomb\w*|weapon\w*|explosi\w*|missile\w*|patriot|drone\w*|military|army|troops|defen[cs]e|nato|russia\w*|ukrain\w*|belarus\w*|putin|attack\w*|arson|sabotage|spy|spies|terror\w*|accident\w*|crash\w*|fire|flood\w*|suicid\w*|abuse\w*|scandal\w*|scam\w*|fraud\w*|hack\w*|bankrupt\w*|layoff\w*|redundanc\w*|strike\w*|protest\w*|controvers\w*|far-right|nationalist\w*|opposition|election\w*|vote\w*|referendum|polexit|eu exit|hatred|antisemit\w*|abortion|church|bishop\w*|clergy|catholic\w*)\b/i;
 
 // What makes a story relevant to our visitors, strongest first.
 const RELEVANCE = [
+  // the copy spec's feed keywords: Poland university, student visa, scholarship, higher education,
+  // study in Poland, work permit, NAWA
+  [/\b(poland university|student visas?|study in poland|higher education|work permits?|nawa)\b/i, 8],
   [/\b(stud(y|ying|ies|ent|ents)|universit\w*|polytechnic\w*|politechnika|college\w*|degree\w*|graduat\w*|education\w*|campus\w*|tuition|scholarship\w*|research\w*|scien\w*|academ\w*|erasmus|nawa|lecturer\w*|professor\w*)\b/i, 6],
   [/\b(residence permit\w*|permit\w*|visa\w*|immigra\w*|migra\w*|foreigner\w*|foreign\w*|international\w*|talent\w*|expat\w*|blue card|citizenship)\b/i, 5],
   [/\b(job\w*|work\w*|employ\w*|unemploy\w*|labou?r|career\w*|start-?up\w*|tech|technolog\w*|ai|innovat\w*|invest\w*|economy|economic|growth|compan\w*|business\w*|hiring|skills?)\b/i, 3],
@@ -130,7 +138,9 @@ export function parseFeed(xml, source, partlyPolish) {
   return (String(xml).match(/<item[\s>][\s\S]*?<\/item>/gi) || []).map((it) => {
     const title = tag(it, 'title'), summary = tag(it, 'description').slice(0, 400);
     const date = new Date(tag(it, 'pubDate') || tag(it, 'dc:date'));
-    return { title, summary, source, date: isNaN(date) ? '' : date.toISOString() };
+    // the article's canonical address: <link>, or a permalink <guid>; https only
+    const url = [tag(it, 'link'), tag(it, 'guid')].find((u) => /^https:\/\/[^\s"<>]+$/.test(u)) || '';
+    return { title, summary, source, url, date: isNaN(date) ? '' : date.toISOString() };
   }).filter((x) => x.title && x.date && x.title.length > 12 && x.title.length < 160 && (!partlyPolish || POLISH.test(fold(x.title))));
 }
 
@@ -153,6 +163,7 @@ export function pick(lists, now = Date.now()) {
   const seen = [];
   return lists.flat()
     .filter((x) => !BLOCK.test(x.title + ' ' + x.summary))
+    .filter((x) => !PROMO.test(x.title + ' ' + x.summary))
     .filter((x) => !MONEY.test(x.title))
     // The same story from two outlets: skip headlines sharing most of their words.
     .filter((x) => {
@@ -168,7 +179,7 @@ export function pick(lists, now = Date.now()) {
     // Relevance first, fresher stories breaking ties (a day's age ~ one point).
     .sort((a, b) => (b.s - b.age / 24) - (a.s - a.age / 24))
     .slice(0, MAX_ITEMS)
-    .map((x) => ({ title: x.title, source: x.source, date: x.date, img: './assets/img/photos/' + imageFor(x.title, x.summary) + '.webp' }));
+    .map((x) => ({ title: x.title, source: x.source, date: x.date, url: x.url || '', img: './assets/img/photos/' + imageFor(x.title, x.summary) + '.webp' }));
 }
 
 export default async () => {
