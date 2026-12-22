@@ -2152,6 +2152,21 @@ html { -webkit-tap-highlight-color: transparent; }
 picture { display: contents; }
 /* sections off screen keep their looping animations still */
 .idle *, .idle *::before, .idle *::after { animation-play-state: paused !important; }
+/* Start-up (Dec 2026): while the page loads, the sections below Why Poland are neither laid out
+   nor painted until they come near the screen, so the first layout covers the first screens only
+   (about a fifth of the page). html.cv-boot is in index.html's markup; main.js (initCvRelease)
+   releases the sections one at a time right after load, then drops the class, so from then on the
+   page is laid out exactly as without this rule. Not the hero, Why Poland or the news bar (a
+   zero-height overlay that would be clipped away). */
+html.cv-boot main > section:not(.im):not(.why):not(.cv-off), html.cv-boot .tcf:not(.cv-off) {
+  content-visibility: auto; contain-intrinsic-size: auto 1000px;
+}
+/* Scrolling (Dec 2026): after start-up, main.js (initFarSections) gives .far to the sections more
+   than three quarters of a screen away. They keep the exact height they last had ("auto" remembers
+   it, which is why the first rule covers them at all times) but are not painted or layered. */
+main > section:not(.im):not(.why), .tcf { contain-intrinsic-size: auto 1000px; }
+main > section.far, .tcf.far { content-visibility: auto; }
+@media print { main > section.far, .tcf.far { content-visibility: visible; } }
 /* POLSKA starts at the size main.js will give it, so nothing shifts when it does:
    4.09em wide and .8em tall, fitted to the column and to 36% of the screen height */
 .pl-body { container-type: inline-size; }

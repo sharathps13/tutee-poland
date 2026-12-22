@@ -102,6 +102,7 @@
   function smoothTo(id) {
     var t = document.getElementById(id);
     if (!t) return false;
+    releaseCv();   // aim at the real page, never at a section's start-up size estimate
     var y = t.getBoundingClientRect().top + window.pageYOffset - (id === 'contact' ? 20 : 70);
     window.scrollTo({ top: y, behavior: REDUCED ? 'auto' : 'smooth' });
     return true;
@@ -154,6 +155,56 @@
   function onScrollFrame(fn) {
     var queued = false;
     window.addEventListener('scroll', function () { if (!queued) { queued = true; requestAnimationFrame(function () { queued = false; fn(); }); } }, { passive: true });
+  }
+
+  /* Start-up (Dec 2026): index.html opens with html.cv-boot, which leaves the sections below Why
+     Poland unrendered (content-visibility: auto, see site.css) so the first layout covers only the
+     first screens. Right after load they are released one per idle moment, each laid out in its own
+     short task, and then the class goes: from there on every position on the page is the real one.
+     A jump to a section before that (smoothTo: menu links, the rail, deep links) releases them all
+     at once first, so it never aims at a size estimate. */
+  var cvRoot = document.documentElement;
+  function releaseCv() {
+    if (!cvRoot.classList.contains('cv-boot')) return;
+    cvRoot.classList.remove('cv-boot');
+    $$('.cv-off').forEach(function (s) { s.classList.remove('cv-off'); });
+    setTimeout(initFarSections, 1000);
+  }
+  /* Scrolling (Dec 2026): from then on, a section more than three quarters of a screen away gets .far
+     (site.css: content-visibility: auto, at the exact height it last had), so the browser stops
+     keeping its many animation layers up to date on every scrolled frame. Nothing on or near the
+     screen has the class. A resize can change every section's height, so it takes the class off all
+     of them at once and hands it out again when the size has settled; on touch screens a change of
+     height alone is only the address bar sliding away, which no section is sized by (svh, not dvh). */
+  function initFarSections() {
+    if (!('IntersectionObserver' in window)) return;
+    var secs = $$('main > section:not(.im):not(.why), .tcf'), w = window.innerWidth, timer = 0;
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { e.target.classList.toggle('far', !e.isIntersecting); });
+    }, { rootMargin: '75% 0px' });
+    function watch() { secs.forEach(function (s) { io.observe(s); }); }
+    window.addEventListener('resize', function () {
+      if (window.innerWidth === w && !FINE) return;
+      w = window.innerWidth;
+      io.disconnect();
+      secs.forEach(function (s) { s.classList.remove('far'); });
+      clearTimeout(timer); timer = setTimeout(watch, 500);
+    });
+    watch();
+  }
+  function initCvRelease() {
+    if (!cvRoot.classList.contains('cv-boot')) return;
+    var idle = window.requestIdleCallback || function (cb) { return setTimeout(cb, 40); };
+    function step() {
+      if (!cvRoot.classList.contains('cv-boot')) return;
+      var s = $('main > section:not(.im):not(.why):not(.cv-off), .tcf:not(.cv-off)');
+      if (!s) { releaseCv(); return; }
+      s.classList.add('cv-off');
+      void s.offsetHeight;   // lay this one section out now, in this short task
+      idle(step, { timeout: 400 });
+    }
+    function start() { idle(step, { timeout: 1200 }); }
+    if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
   }
 
   /* ------------------------------------------------------------------ *
@@ -436,8 +487,8 @@
 
     // --- the opening: a gold seam, then the letterbox parts -----------------
     // wait for the first HD photo to decode (up to 1.5s) so it never opens on a blank frame
-    var opened = false;
-    function open() { if (opened) return; opened = true; hero.classList.add('open'); }
+    var opened = false, onOpen = null;
+    function open() { if (opened) return; opened = true; hero.classList.add('open'); if (onOpen) onOpen(); }
     var firstImg = $('[data-im-photos] figure.on img', hero);
     if (REDUCED) open();
     else {
@@ -460,7 +511,10 @@
     // clicking (or hovering, with a mouse) jumps straight there
     var figs = $$('[data-im-photos] figure', hero), nav = $('[data-im-cities]', hero), frameEl = $('[data-im-frame]', hero) || hero;
     var noteEl = $('[data-im-note]', hero), i = 0, DUR = 7000, timer = 0;
-    if (nav) nav.innerHTML = figs.map(function (f, j) {
+    // Performance (Dec 2026): index.html carries these buttons and the word below already, written
+    // exactly as built here, so the first paint (and the LCP, which is POLSKA) never waits for this
+    // script. They are built only if a page leaves them out.
+    if (nav && !nav.children.length) nav.innerHTML = figs.map(function (f, j) {
       return '<button type="button" aria-pressed="' + (j === 0) + '"><b>' + esc(f.getAttribute('data-short') || f.getAttribute('data-city')) +
         '</b><small><span>' + esc(f.getAttribute('data-note')) + '</span></small></button>';
     }).join('');
@@ -471,7 +525,7 @@
     var word = $('[data-pl-word]', hero), copies = [];
     if (word) {
       var letters = '<span class="pl-l1">POLSKA</span><span class="pl-l2">POL<br>SKA</span>';
-      word.innerHTML = '<span class="pl-ghost">' + letters + '</span>' + figs.map(function (f, j) {
+      if ($$('.pl-copy-l', word).length !== figs.length) word.innerHTML = '<span class="pl-ghost">' + letters + '</span>' + figs.map(function (f, j) {
         return '<span class="pl-copy-l' + (j === 0 ? ' on' : '') + '">' + letters + '</span>';
       }).join('');
       copies = $$('.pl-copy-l', word);
@@ -552,56 +606,66 @@
     // --- gold dust ----------------------------------------------------------
     var canvas = $('[data-im-dust]', hero);
     if (!canvas || REDUCED || !canvas.getContext) return;
-    // the dots are soft glows, so the canvas draws at 1x: on a 1.5x-2x screen that is 2-4 times
-    // fewer pixels to clear, draw and blend each frame, with no visible difference
-    var ctx = canvas.getContext('2d'), dpr = 1;
-    // the glow, drawn once: a soft gold dot with a warm halo, stamped at each particle's size and strength
-    var glowImg = document.createElement('canvas'); glowImg.width = glowImg.height = 64;
-    (function () {
-      var g2 = glowImg.getContext('2d'), gr = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
-      gr.addColorStop(0, 'rgba(255, 220, 150, 1)'); gr.addColorStop(.4, 'rgba(244, 161, 58, .45)'); gr.addColorStop(1, 'rgba(244, 161, 58, 0)');
-      g2.fillStyle = gr; g2.fillRect(0, 0, 64, 64);
-    })();
-    var W = 0, H = 0, parts = [], visible = true;
-    function size() {
-      var r = frameEl.getBoundingClientRect();
-      W = r.width; H = r.height;
-      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      // fewer dots on phones and on low-powered machines (4 cores or fewer)
-      var weak = (navigator.hardwareConcurrency || 8) <= 4;
-      var n = W < 760 ? (weak ? 16 : 26) : (weak ? 36 : 60);
-      parts = [];
-      for (var k = 0; k < n; k++) parts.push(spawn(true));
-    }
-    function spawn(anywhere) {
-      return {
-        x: Math.random() * W, y: anywhere ? Math.random() * H : H + 10,
-        r: .6 + Math.random() * 2.2, vy: .15 + Math.random() * .45, vx: (Math.random() - .5) * .25,
-        a: .25 + Math.random() * .6, tw: Math.random() * Math.PI * 2
-      };
-    }
-    function draw() {
-      if (!visible || document.hidden) { setTimeout(function () { frame(draw); }, 250); return; }
-      ctx.clearRect(0, 0, W, H);
-      ctx.globalCompositeOperation = 'lighter';
-      for (var k = 0; k < parts.length; k++) {
-        var p = parts[k];
-        var dx = mouse.x - p.x, dy = mouse.y - p.y, d2 = dx * dx + dy * dy, near = d2 < 26000;
-        if (near) { var d = Math.sqrt(d2) || 1; p.vx += dx / d * .012; p.vy += .004; }   // drawn gently toward the cursor
-        p.vx *= .985; p.x += p.vx; p.y -= p.vy; p.tw += .04;
-        if (p.y < -10 || p.x < -20 || p.x > W + 20) parts[k] = spawn(false);
-        var glow = (near ? 1.6 : 1) * p.a * (.65 + .35 * Math.sin(p.tw)), rad = p.r * (near ? 4.5 : 3.2);
-        ctx.globalAlpha = Math.min(1, glow);
-        ctx.drawImage(glowImg, p.x - rad, p.y - rad, rad * 2, rad * 2);
+    // Performance (Dec 2026): the dust is set up once the letterbox has opened, in an idle moment,
+    // not during start-up: creating its canvases blocked the main thread (about 120 ms in a desktop
+    // Chrome profile). The canvas only fades in 1.6s after the opening (.im-dust's transition delay),
+    // so it is drawing well before anyone can see it.
+    onOpen = function () {
+      (window.requestIdleCallback || function (cb) { return setTimeout(cb, 200); })(startDust, { timeout: 700 });
+    };
+    if (opened) onOpen();
+    function startDust() {
+      // the dots are soft glows, so the canvas draws at 1x: on a 1.5x-2x screen that is 2-4 times
+      // fewer pixels to clear, draw and blend each frame, with no visible difference
+      var ctx = canvas.getContext('2d'), dpr = 1;
+      // the glow, drawn once: a soft gold dot with a warm halo, stamped at each particle's size and strength
+      var glowImg = document.createElement('canvas'); glowImg.width = glowImg.height = 64;
+      (function () {
+        var g2 = glowImg.getContext('2d'), gr = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
+        gr.addColorStop(0, 'rgba(255, 220, 150, 1)'); gr.addColorStop(.4, 'rgba(244, 161, 58, .45)'); gr.addColorStop(1, 'rgba(244, 161, 58, 0)');
+        g2.fillStyle = gr; g2.fillRect(0, 0, 64, 64);
+      })();
+      var W = 0, H = 0, parts = [], visible = true;
+      function size() {
+        var r = frameEl.getBoundingClientRect();
+        W = r.width; H = r.height;
+        canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        // fewer dots on phones and on low-powered machines (4 cores or fewer)
+        var weak = (navigator.hardwareConcurrency || 8) <= 4;
+        var n = W < 760 ? (weak ? 16 : 26) : (weak ? 36 : 60);
+        parts = [];
+        for (var k = 0; k < n; k++) parts.push(spawn(true));
       }
-      ctx.globalAlpha = 1;
+      function spawn(anywhere) {
+        return {
+          x: Math.random() * W, y: anywhere ? Math.random() * H : H + 10,
+          r: .6 + Math.random() * 2.2, vy: .15 + Math.random() * .45, vx: (Math.random() - .5) * .25,
+          a: .25 + Math.random() * .6, tw: Math.random() * Math.PI * 2
+        };
+      }
+      function draw() {
+        if (!visible || document.hidden) { setTimeout(function () { frame(draw); }, 250); return; }
+        ctx.clearRect(0, 0, W, H);
+        ctx.globalCompositeOperation = 'lighter';
+        for (var k = 0; k < parts.length; k++) {
+          var p = parts[k];
+          var dx = mouse.x - p.x, dy = mouse.y - p.y, d2 = dx * dx + dy * dy, near = d2 < 26000;
+          if (near) { var d = Math.sqrt(d2) || 1; p.vx += dx / d * .012; p.vy += .004; }   // drawn gently toward the cursor
+          p.vx *= .985; p.x += p.vx; p.y -= p.vy; p.tw += .04;
+          if (p.y < -10 || p.x < -20 || p.x > W + 20) parts[k] = spawn(false);
+          var glow = (near ? 1.6 : 1) * p.a * (.65 + .35 * Math.sin(p.tw)), rad = p.r * (near ? 4.5 : 3.2);
+          ctx.globalAlpha = Math.min(1, glow);
+          ctx.drawImage(glowImg, p.x - rad, p.y - rad, rad * 2, rad * 2);
+        }
+        ctx.globalAlpha = 1;
+        requestAnimationFrame(draw);
+      }
+      size();
+      window.addEventListener('resize', function () { clearTimeout(size.t); size.t = setTimeout(size, 200); });
+      if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { visible = es[0].isIntersecting; }).observe(hero);
       requestAnimationFrame(draw);
     }
-    size();
-    window.addEventListener('resize', function () { clearTimeout(size.t); size.t = setTimeout(size, 200); });
-    if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { visible = es[0].isIntersecting; }).observe(hero);
-    requestAnimationFrame(draw);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1011,11 +1075,18 @@
     if (!wrap) return;
     var line = $('.line', wrap);
     var steps = $$('.step', wrap);
+    var lastLp = '';
     addScene(function () {
-      var vh = window.innerHeight, mark = vh * 0.62;
-      var r = wrap.getBoundingClientRect();
-      line.style.setProperty('--lp', clamp((mark - r.top) / r.height, 0, 1).toFixed(4));
-      steps.forEach(function (s) { s.classList.toggle('lit', s.getBoundingClientRect().top < mark); });
+      // all reads first, then only the writes that change something: one layout per frame at most. The
+      // steps are measured one by one only while the pathway straddles the mark; above or below it
+      // they are all unlit or all lit
+      var mark = window.innerHeight * 0.62, r = wrap.getBoundingClientRect();
+      var lit = steps.map(function (s) {
+        return r.top >= mark ? false : r.bottom <= mark ? true : s.getBoundingClientRect().top < mark;
+      });
+      var lp = clamp((mark - r.top) / r.height, 0, 1).toFixed(4);
+      if (lp !== lastLp) { lastLp = lp; line.style.setProperty('--lp', lp); }
+      steps.forEach(function (s, i) { if (s.classList.contains('lit') !== lit[i]) s.classList.toggle('lit', lit[i]); });
     });
   }
 
@@ -4071,7 +4142,8 @@
     }
     // a live headline links to the publisher's own article (new tab, nofollow): "Headline · Publisher ↗"
     function item(n) {
-      var inner = '<img src="' + esc(n.img) + '" alt="" width="26" height="26" loading="lazy" decoding="async">' +
+      // the icon is 26px: load the small copy of the photo (assets/img/thumbs, same names), see paint()
+      var inner = '<img src="' + esc(n.img.replace('/img/photos/', '/img/thumbs/')) + '" data-full="' + esc(n.img) + '" alt="" width="26" height="26" loading="lazy" decoding="async">' +
         '<b>' + esc(n.title) + '</b><small>' + esc([n.source, n.date ? ago(n.date) : ''].filter(Boolean).join(' · ')) +
         (n.url ? ' <span aria-hidden="true">↗</span>' : '') + '</small>';
       return n.url
@@ -4085,6 +4157,10 @@
       track.innerHTML = '<div class="news-set">' + row + '</div><div class="news-set" aria-hidden="true">' + row + '</div>';
       // the second copy is only there for the loop: keep its links out of the tab order
       $$('.news-set[aria-hidden] a', track).forEach(function (a) { a.tabIndex = -1; });
+      // a photo added later without a small copy still shows: the icon falls back to the photo itself
+      $$('img[data-full]', track).forEach(function (im) {
+        im.addEventListener('error', function () { im.src = im.getAttribute('data-full'); }, { once: true });
+      });
       root.classList.toggle('is-live', !!live);
       label.textContent = live ? 'Live · Poland news' : 'Poland updates';
       frame(function () {
@@ -4142,6 +4218,7 @@
   // after, each in its own short task, so the first paint and the first tap never wait for
   // the whole page (and one failing piece can't stop the rest).
   initCurtain();
+  initCvRelease();
   initHeader();
   initMobileMenu();
   initScrollLinks();

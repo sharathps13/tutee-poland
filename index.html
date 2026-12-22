@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="cv-boot">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -23,6 +23,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="./assets/img/logo/favicon-32.png">
   <link rel="apple-touch-icon" href="./assets/img/logo/favicon-180.png">
   <link rel="preload" href="./assets/fonts/quicksand-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/quicksand-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./assets/css/quicksand.css">
   <link rel="stylesheet" href="./assets/css/site.css?v=3">
   <link rel="stylesheet" href="./assets/css/tc-footer.css?v=1">
@@ -175,12 +176,15 @@
     ]
   }
   </script>
-<noscript><style>.acc.is-short .acc-extra{display:block}.acc-more{display:none}</style></noscript><!-- Phase 12B: without scripts the FAQ shows all twelve questions -->
+<noscript><style>.acc.is-short .acc-extra{display:block}.acc-more{display:none}html.cv-boot main>section,html.cv-boot .tcf{content-visibility:visible!important}</style></noscript><!-- Phase 12B: without scripts the FAQ shows all twelve questions -->
 <script src="./assets/js/placeholders.js"></script>
 </head>
 <body class="home">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
+    <!-- the circle the text on the enquiry ticket's round stamp follows. It lives here, not in the stamp: Chrome
+         lays the text out straight if the circle is in a section it has not rendered yet (site.css, Performance) -->
+    <path id="stamp-arc" d="M60,60 m-41,0 a41,41 0 1,1 82,0 a41,41 0 1,1 -82,0"/>
     <!-- Wycinanki rosette: Polish paper-cut folk ornament -->
     <symbol id="rosette" viewBox="0 0 200 200">
       <g fill="currentColor">
@@ -292,9 +296,9 @@
   </div>
 
   <div class="wrap pl-body">
-    <div class="pl-word" data-pl-word aria-hidden="true"></div>
+    <div class="pl-word" data-pl-word aria-hidden="true"><span class="pl-ghost"><span class="pl-l1">POLSKA</span><span class="pl-l2">POL<br>SKA</span></span><span class="pl-copy-l on"><span class="pl-l1">POLSKA</span><span class="pl-l2">POL<br>SKA</span></span><span class="pl-copy-l"><span class="pl-l1">POLSKA</span><span class="pl-l2">POL<br>SKA</span></span><span class="pl-copy-l"><span class="pl-l1">POLSKA</span><span class="pl-l2">POL<br>SKA</span></span><span class="pl-copy-l"><span class="pl-l1">POLSKA</span><span class="pl-l2">POL<br>SKA</span></span><span class="pl-copy-l"><span class="pl-l1">POLSKA</span><span class="pl-l2">POL<br>SKA</span></span></div>
     <div class="pl-now" data-hero style="--d:1.9s">
-      <div class="im-index" data-im-cities role="group" aria-label="Choose a place to view"></div>
+      <div class="im-index" data-im-cities role="group" aria-label="Choose a place to view"><button type="button" aria-pressed="true"><b>Gdańsk</b><small><span>The medieval crane on the Motława</span></small></button><button type="button" aria-pressed="false"><b>Kraków</b><small><span>Wawel Castle above the Vistula</span></small></button><button type="button" aria-pressed="false"><b>Malbork</b><small><span>The world's largest brick castle</span></small></button><button type="button" aria-pressed="false"><b>Tatras</b><small><span>Morskie Oko at dawn</span></small></button><button type="button" aria-pressed="false"><b>Warsaw</b><small><span>Castle Square and the Old Town by night</span></small></button></div>
       <p class="pl-note" data-im-note aria-live="polite"><span>The medieval crane on the Motława</span></p>
     </div>
     <div class="pl-copy">
@@ -330,42 +334,42 @@
           <p class="lede why-hint" data-reveal style="--d:.3s;font-size:14px;font-weight:700;color:var(--red)"><span class="only-desk">Keep scrolling →</span><span class="only-mob">Swipe to explore →</span></p>
         </div>
         <article class="why-card photo">
-          <picture><source type="image/webp" srcset="./assets/img/photos/poland-city.webp"><img src="./assets/img/photos/poland-city.jpg" alt="" loading="lazy" decoding="async"></picture>
+          <picture><source media="(max-width: 760px)" type="image/webp" srcset="./assets/img/thumbs/poland-city.webp"><source type="image/webp" srcset="./assets/img/photos/poland-city.webp"><img src="./assets/img/photos/poland-city.jpg" alt="" loading="lazy" decoding="async"></picture>
           <span class="num">01</span>
           <span class="tag">Top universities</span>
           <h3>World-ranked universities</h3>
           <p>Twenty Polish institutions feature in the QS World University Rankings 2027&mdash;from Warsaw and Kraków to Gdańsk, Poznań, and Wrocław. Tutee Connect matches your profile to approved, ranking institutions.</p>
         </article>
         <article class="why-card photo tint-red">
-          <picture><source type="image/webp" srcset="./assets/img/photos/why-degrees.webp"><img src="./assets/img/photos/why-degrees.jpg" alt="" loading="lazy" decoding="async"></picture>
+          <picture><source media="(max-width: 760px)" type="image/webp" srcset="./assets/img/thumbs/why-degrees.webp"><source type="image/webp" srcset="./assets/img/photos/why-degrees.webp"><img src="./assets/img/photos/why-degrees.jpg" alt="" loading="lazy" decoding="async"></picture>
           <span class="num">02</span>
           <span class="tag">EU education</span>
           <h3>Study inside the European Union</h3>
           <p>Earn a Bologna-framework degree across Europe's growing tech, engineering, business, and medical hub, with practical mobility across the EU. We verify programme recognition for your career goal before you apply.</p>
         </article>
         <article class="why-card photo">
-          <picture><source type="image/webp" srcset="./assets/img/photos/students-campus.webp"><img src="./assets/img/photos/students-campus.jpg" alt="" loading="lazy" decoding="async"></picture>
+          <picture><source media="(max-width: 760px)" type="image/webp" srcset="./assets/img/thumbs/students-campus.webp"><source type="image/webp" srcset="./assets/img/photos/students-campus.webp"><img src="./assets/img/photos/students-campus.jpg" alt="" loading="lazy" decoding="async"></picture>
           <span class="num">03</span>
           <span class="tag">Graduate permit</span>
           <h3>Nine months to launch your career</h3>
           <p>Graduates of full-time Polish degrees can apply once for a 9-month residence permit to find work or start a business&mdash;with no employer sponsor or separate work permit required. We map your transition timeline early.</p>
         </article>
         <article class="why-card photo tint-teal">
-          <picture><source type="image/webp" srcset="./assets/img/photos/why-work.webp"><img src="./assets/img/photos/why-work.jpg" alt="" loading="lazy" decoding="async"></picture>
+          <picture><source media="(max-width: 760px)" type="image/webp" srcset="./assets/img/thumbs/why-work.webp"><source type="image/webp" srcset="./assets/img/photos/why-work.webp"><img src="./assets/img/photos/why-work.jpg" alt="" loading="lazy" decoding="async"></picture>
           <span class="num">04</span>
           <span class="tag">Work rights</span>
           <h3>Work with no weekly hour cap</h3>
           <p>Full-time students at public academic universities or approved private institutions can work without a work permit and with no weekly hour cap. Part-time courses and non-degree postgraduate programmes (including many MBAs) require a work permit. We confirm your university's status before you enrol.</p>
         </article>
         <article class="why-card photo">
-          <picture><source type="image/webp" srcset="./assets/img/photos/team-working.webp"><img src="./assets/img/photos/team-working.jpg" alt="" loading="lazy" decoding="async"></picture>
+          <picture><source media="(max-width: 760px)" type="image/webp" srcset="./assets/img/thumbs/team-working.webp"><source type="image/webp" srcset="./assets/img/photos/team-working.webp"><img src="./assets/img/photos/team-working.jpg" alt="" loading="lazy" decoding="async"></picture>
           <span class="num">05</span>
           <span class="tag">Education system</span>
           <h3>Diverse curriculum, hands-on teaching</h3>
           <p>Structured, industry-linked degrees with strong lab, project, and practical coursework across engineering, IT, business, medicine, and humanities&mdash;welcoming students from every academic stream.</p>
         </article>
         <article class="why-card photo tint-wine">
-          <picture><source type="image/webp" srcset="./assets/img/photos/why-research.webp"><img src="./assets/img/photos/why-research.jpg" alt="" loading="lazy" decoding="async"></picture>
+          <picture><source media="(max-width: 760px)" type="image/webp" srcset="./assets/img/thumbs/why-research.webp"><source type="image/webp" srcset="./assets/img/photos/why-research.webp"><img src="./assets/img/photos/why-research.jpg" alt="" loading="lazy" decoding="async"></picture>
           <span class="num">06</span>
           <span class="tag">Research &amp; PhD</span>
           <h3>Doctoral schools with no tuition</h3>
@@ -1017,7 +1021,6 @@
           <div><small>Seat</small><b>Yours</b></div>
           <div class="stamp-free" aria-hidden="true">
             <svg viewBox="0 0 120 120">
-              <defs><path id="stamp-arc" d="M60,60 m-41,0 a41,41 0 1,1 82,0 a41,41 0 1,1 -82,0"/></defs>
               <circle cx="60" cy="60" r="56" fill="none" stroke="currentColor" stroke-width="3"/>
               <circle cx="60" cy="60" r="50" fill="none" stroke="currentColor" stroke-width="1.2"/>
               <circle cx="60" cy="60" r="31" fill="none" stroke="currentColor" stroke-width="1.2"/>
