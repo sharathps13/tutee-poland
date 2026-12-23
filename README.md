@@ -28,6 +28,33 @@ Local preview: double-click `Start Local Server.command`, or run all twelve
 sites together with `../Start All Sites (Background).command` — Poland is on
 **http://localhost:8011**.
 
+## India and UAE pages (December 2026)
+
+| Visitor | Page |
+| --- | --- |
+| In the UAE | `/uae` (`uae.html`) |
+| In India, or anywhere else | `/` (`index.html`) |
+
+* **`index.html` is the India page.** Edit this one by hand. The `_tooling`
+  build described above is not in this folder; if it is ever run again it
+  overwrites these pages.
+* **`uae.html` is generated.** Never edit it by hand. After every change to
+  `index.html`, run `node scripts/build-uae.mjs`; `--check` says whether it is up
+  to date. The script swaps the office, phone, currency, dial code, visa and FAQ
+  wording, and stops if a phrase it expects has moved or if any India-only
+  wording is left over.
+* **The redirect is in `_redirects`**, not `netlify.toml`, because that file is
+  shared by every country site. Netlify picks the page from the visitor's
+  country. The "See our UAE page" and "See our India page" links set the
+  `nf_country` cookie, so a visitor can switch.
+* **Shared pages** (`universities.html`, `404.html`) use `assets/js/region.js`
+  to show the right office and WhatsApp number and to link home to the right page.
+  Tutee AI, the form and the chat links read the same file.
+* **FAQ text and its JSON-LD must match word for word** on both pages.
+* **Test it locally** with `python serve.py 8011`, then open
+  `/?mock_country=AE` or `/?mock_country=IN`.
+* **Footer destinations** link to the 14 country sites, on every page.
+
 ## The directory: 227 institutions, and why not 348
 
 This is the page's one genuinely unusual fact, and it drives everything else.
@@ -364,3 +391,10 @@ only once `GA_ID` is set. Before switching it on:
    `https://*.google-analytics.com https://*.analytics.google.com` in `connect-src` in `netlify.toml`.
 3. Update the privacy policy to name Google Analytics, what it collects and how to withdraw consent.
 4. Check in GA4 DebugView that `generate_lead` fires once per successful enquiry and never on a failed one.
+
+## Phone layout
+
+`assets/css/phone.css` holds the phone design and loads only at 760px and below, after `site.css` and
+`tc-footer.css`, so editing it cannot change the desktop pages. Each home-page section is sized to fit one
+phone screen above the bottom bar (`--one`), with tighter steps for shorter screens at the end of the file.
+Pieces that exist only on phones are hidden everywhere else by the last rule in `site.css`.

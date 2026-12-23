@@ -220,6 +220,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .mobile-menu .num { font-family: var(--sans); font-size: 13px; color: var(--gold); margin-right: 14px; vertical-align: middle; }
 .mobile-menu .btn { margin-top: 36px; align-self: flex-start; opacity: 0; transition: opacity .5s .4s; }
 .menu-open .mobile-menu .btn { opacity: 1; }
+.mobile-menu .menu-region { margin: 22px 0 0; font-family: var(--sans); font-size: 15px; line-height: 1.5; color: rgba(255,255,255,.8); }
+.mobile-menu .menu-region a { display: inline; font: inherit; font-weight: 700; color: #fff; text-decoration: underline; text-underline-offset: 3px; }
 .mobile-menu .folk-bg { position: absolute; right: -80px; bottom: -80px; width: 340px; opacity: .08; color: var(--gold); }
 
 /* Section rail (desktop) — keeps the reader oriented so the page never feels endless */
@@ -3338,7 +3340,7 @@ section.path { overflow: clip; }
 
 /* ------------------------------------------------------------------
    Phase 12B (18 Nov 2026): a shorter page.
-   FAQ 07-12 wait behind "More questions (6)" (.acc.is-short).
+   FAQ 07-11 wait behind "More questions (5)" (.acc.is-short).
    (25 Nov 2026: the intakes/entry-requirements fold was removed.)
    ------------------------------------------------------------------ */
 /* FAQ: 07-12 behind one button */
@@ -3575,3 +3577,6 @@ a.news-item:hover b, a.news-item:focus-visible b { text-decoration: underline; t
 
 /* footer: the publishers' removal line */
 .footer__legal { font-size: 12px; opacity: .8; }
+
+/* Pieces that only phones show: phone.css (loaded at 760px and below) turns them on. */
+.how-ph, .how-where, .how-mrz, .how-next, .how-nav, .fund-h, .faq-ai, .voice-nav, .fab.call, .tcf-fold-h, .tcf-tg { display: none; }

@@ -81,7 +81,13 @@
      ./index.html and ./universities.html: links between the two pages work either way,
      and the live site keeps its canonical URLs. */
   var FROM_DISK = location.protocol === 'file:';
+  /* India page or UAE page (assets/js/region.js): inRegion(India text, UAE text) picks the visitor's one,
+     and links to the home page open their own version of it. */
+  var REGION = window.tcRegion || { get: function () { return 'in'; }, home: function () { return './'; }, phone: function () { return '+91 73583 64959'; }, whatsapp: function () { return 'https://wa.me/917358364959'; } };
+  var UAE = REGION.get() === 'ae';
+  function inRegion(india, uae) { return UAE ? uae : india; }
   function pageUrl(h) {
+    if (UAE) h = h.replace(/^\.\/(?=[?#]|$)/, REGION.home());
     if (!FROM_DISK) return h;
     var m = /^\.\/(universities)?(\.html)?([?#].*)?$/.exec(h);
     return m ? './' + (m[1] ? 'universities.html' : 'index.html') + (m[3] || '') : h;
@@ -99,11 +105,14 @@
     });
   }
 
+  var jumpUntil = 0;   // while a jump to a section is still moving the page
   function smoothTo(id) {
     var t = document.getElementById(id);
     if (!t) return false;
     releaseCv();   // aim at the real page, never at a section's start-up size estimate
-    var y = t.getBoundingClientRect().top + window.pageYOffset - (id === 'contact' ? 20 : 70);
+    // phones: a section fills the screen, so it lands at the very top (the header slides away)
+    var y = t.getBoundingClientRect().top + window.pageYOffset - (isMobile() ? 0 : id === 'contact' ? 20 : 70);
+    jumpUntil = Date.now() + 1600;
     window.scrollTo({ top: y, behavior: REDUCED ? 'auto' : 'smooth' });
     return true;
   }
@@ -225,8 +234,10 @@
       // so the header's classes are written only when its state really changes
       var scrolled = y > 30, hide = hidden;
       var menuOpen = document.body.classList.contains('menu-open');
-      if (!menuOpen && y > 700 && y > lastY + 4) hide = true;
-      else if (y < lastY - 4 || y < 700) hide = false;
+      // phones: it goes sooner, and stays away while a link jumps to a section, which starts at the very top
+      var from = isMobile() ? window.innerHeight * .5 : 700;
+      if (!menuOpen && y > from && (y > lastY + 4 || (isMobile() && Date.now() < jumpUntil))) hide = true;
+      else if (y < lastY - 4 || y < from) hide = false;
       if (scrolled !== wasScrolled) { wasScrolled = scrolled; header.classList.toggle('scrolled', scrolled); }
       if (hide !== hidden) { hidden = hide; header.classList.toggle('hide', hide); }
       lastY = y;
@@ -718,7 +729,16 @@
     var idxEl = $('[data-hscroll-index]');
     var cards = $$('.why-card', track);
     var stops = [0], owner = [-1], stopOf = [], ticks = [];
-    // phones list the reasons as slim rows: tap one to read it (one open at a time)
+    var BIG = { 2: 2.1, 3: 2.5 };   // how much of the block an open tile's column and row take, against 1 for the rest
+    if (window.innerHeight < 720) BIG = { 2: 2.4, 3: window.innerHeight < 610 ? 4.2 : 3.4 };   // shorter screens give it more
+    // phones show the reasons as six photo tiles in a block of fixed height: a tapped tile grows and
+    // shows its text while its neighbours give way, so the section never gets longer (phone.css)
+    function shape(i) {
+      var t = function (list, on) { return list.map(function (k) { return 'minmax(0,' + (i < 0 ? 1 : k === on ? BIG[list.length] : 1) + 'fr)'; }).join(' '); };
+      track.style.setProperty('--why-cols', t([0, 1], i % 2));
+      track.style.setProperty('--why-rows', t([0, 1, 2], Math.floor(i / 2)));
+      track.classList.toggle('is-open', i >= 0);
+    }
     cards.forEach(function (c, i) {
       var b = document.createElement('button');
       b.type = 'button';
@@ -730,8 +750,8 @@
         var open = !c.classList.contains('open');
         cards.forEach(function (o) { o.classList.remove('open'); $('.why-more', o).setAttribute('aria-expanded', 'false'); });
         if (open) { c.classList.add('open'); b.setAttribute('aria-expanded', 'true'); }
+        shape(open ? i : -1);
       });
-      if (i === 0) { c.classList.add('open'); b.setAttribute('aria-expanded', 'true'); }
     });
     var enabled = false, p = 0, x = 0, tx = 0, gliding = false, on = -2;
     snapDots(track, Array.prototype.slice.call(track.children));
@@ -1075,8 +1095,10 @@
     if (!wrap) return;
     var line = $('.line', wrap);
     var steps = $$('.step', wrap);
+    initPassport(wrap, steps);
     var lastLp = '';
     addScene(function () {
+      if (isMobile()) return;   // phones: the passport shows one step at a time
       // all reads first, then only the writes that change something: one layout per frame at most. The
       // steps are measured one by one only while the pathway straddles the mark; above or below it
       // they are all unlit or all lit
@@ -1088,6 +1110,149 @@
       if (lp !== lastLp) { lastLp = lp; line.style.setProperty('--lp', lp); }
       steps.forEach(function (s, i) { if (s.classList.contains('lit') !== lit[i]) s.classList.toggle('lit', lit[i]); });
     });
+  }
+
+  /* How it works on phones (Dec 2026): a passport that fits one screen. The upper page is the step's photo,
+     the lower page its words, and the milestone is stamped across the fold. Seven small photos underneath
+     choose the step; so do the arrow and a sideways swipe. Wider screens keep the route line: everything
+     here is styled in phone.css, and the pieces added are hidden elsewhere. */
+  function initPassport(wrap, steps) {
+    var body = wrap.closest('.how-body'), root = wrap.closest('.how');
+    if (!body || !root || steps.length < 2) return;
+    var at = -1, where = '';
+    $$('.how-phase, .step', wrap).forEach(function (el) {
+      if (el.classList.contains('how-phase')) { where = el.textContent.trim(); return; }
+      var k = steps.indexOf(el), chip = document.createElement('p'), mrz = document.createElement('p');
+      chip.className = 'how-where';
+      chip.innerHTML = '<b>' + esc(where) + '</b><span>Step ' + (k + 1) + ' of ' + steps.length + '</span>';
+      mrz.className = 'how-mrz';
+      mrz.setAttribute('aria-hidden', 'true');
+      mrz.textContent = ('P<POL<<STEP<' + (k + 1) + '<' + $('h3', el).textContent.toUpperCase().replace(/[^A-Z]+/g, '<') + new Array(40).join('<')).slice(0, 44);
+      el.appendChild(chip); el.appendChild(mrz);
+    });
+    var next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'how-next';
+    next.innerHTML = '<svg width="20" height="20" aria-hidden="true"><use href="#i-right"/></svg>';
+    wrap.appendChild(next);
+    var nav = document.createElement('div');
+    nav.className = 'how-nav';
+    nav.setAttribute('role', 'group');
+    nav.setAttribute('aria-label', 'Choose a step');
+    nav.innerHTML = steps.map(function (s, k) {
+      return '<button type="button" aria-label="Step ' + (k + 1) + ': ' + esc($('h3', s).textContent) + '"><i></i><b>' + (k + 1) + '</b></button>';
+    }).join('');
+    body.insertBefore(nav, wrap.nextSibling);
+    var tabs = $$('button', nav);
+    // the small photos load only on phones, once the section comes near
+    var dressed = false;
+    var dress = function () {
+      if (dressed || !isMobile()) return;
+      dressed = true;
+      tabs.forEach(function (t, k) { $('i', t).style.backgroundImage = 'url("' + $('.how-ph', steps[k]).getAttribute('src').replace('.webp', '-s.webp') + '")'; });
+    };
+    if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { if (es[0].isIntersecting) dress(); }, { rootMargin: '100% 0px' }).observe(nav);
+    else dress();
+    window.addEventListener('resize', function () { if (nav.offsetParent) dress(); });
+    var show = function (k, moved) {
+      k = clamp(k, 0, steps.length - 1);
+      if (k === at) return;
+      wrap.classList.toggle('back', k < at);
+      wrap.classList.toggle('turn', !!moved);
+      at = k;
+      steps.forEach(function (s, j) { s.classList.toggle('now', j === k); });
+      tabs.forEach(function (t, j) {
+        t.classList.toggle('on', j === k); t.classList.toggle('past', j < k);
+        if (j === k) t.setAttribute('aria-current', 'step'); else t.removeAttribute('aria-current');
+      });
+      var last = k === steps.length - 1;
+      next.classList.toggle('again', last);
+      next.setAttribute('aria-label', last ? 'Back to step 1' : 'Next step: ' + $('h3', steps[k + 1]).textContent);
+      var ahead = steps[k + 1] && $('.how-ph', steps[k + 1]);
+      if (moved && ahead) ahead.loading = 'eager';
+    };
+    tabs.forEach(function (t, k) { t.addEventListener('click', function () { show(k, true); }); });
+    next.addEventListener('click', function () { show(at === steps.length - 1 ? 0 : at + 1, true); });
+    onSwipe(wrap, function (d) { show(at + d, true); });
+    show(0);
+    root.classList.add('is-pass');
+  }
+
+  /* A sideways swipe with one finger: fn(1) for the next, fn(-1) for the one before. The page still
+     scrolls up and down (give the element touch-action: pan-y). */
+  function onSwipe(el, fn) {
+    var x0 = null, y0 = 0;
+    el.addEventListener('touchstart', function (e) { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; y0 = e.touches[0].clientY; }, { passive: true });
+    el.addEventListener('touchend', function (e) {
+      if (x0 === null) return;
+      var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+      x0 = null;
+      if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.4) fn(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    el.addEventListener('touchcancel', function () { x0 = null; });
+  }
+
+  /* Student stories on phones (Dec 2026): the reviews are a row to swipe, one at a time, with arrows and a
+     count. They move on by themselves every few seconds, as the row always did, until someone touches them. */
+  function initVoices() {
+    var rows = $('.voice-rows'), group = rows && $('.marquee-group', rows);
+    if (!group) return;
+    var cards = $$('.voice', group), n = cards.length, at = 0, timer = 0, held = false, seen = false, queued = false;
+    if (n < 2) return;
+    rows.setAttribute('data-swipe', '');
+    var nav = document.createElement('div');
+    nav.className = 'voice-nav';
+    nav.innerHTML = '<button type="button" aria-label="Previous review"><svg width="20" height="20" aria-hidden="true"><use href="#i-left"/></svg></button>' +
+      '<p><span class="voice-bar" aria-hidden="true"><i></i></span><span data-voice-count></span></p>' +
+      '<button type="button" aria-label="Next review"><svg width="20" height="20" aria-hidden="true"><use href="#i-right"/></svg></button>';
+    rows.parentNode.insertBefore(nav, rows.nextSibling);
+    var btns = $$('button', nav), count = $('[data-voice-count]', nav), bar = $('.voice-bar i', nav);
+    var paint = function () {
+      queued = false;
+      if (!isMobile()) return;
+      var mid = rows.scrollLeft + rows.clientWidth / 2, best = 0, bd = Infinity;
+      cards.forEach(function (c, i) { var d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid); if (d < bd) { bd = d; best = i; } });
+      at = best;
+      count.textContent = (at + 1) + ' of ' + n;
+      bar.style.transform = 'translateX(' + at * 100 + '%)';
+      bar.style.width = 100 / n + '%';
+      cards.forEach(function (c, i) { c.classList.toggle('mid', i === at); });
+    };
+    var go = function (i) {
+      var c = cards[(i + n) % n];
+      rows.scrollTo({ left: c.offsetLeft + c.offsetWidth / 2 - rows.clientWidth / 2, behavior: REDUCED ? 'auto' : 'smooth' });
+    };
+    var hold = function () { held = true; clearInterval(timer); timer = 0; };
+    btns[0].addEventListener('click', function () { hold(); go(at - 1); });
+    btns[1].addEventListener('click', function () { hold(); go(at + 1); });
+    ['touchstart', 'pointerdown', 'focusin'].forEach(function (ev) { rows.addEventListener(ev, hold, { passive: true }); });
+    rows.addEventListener('scroll', function () { if (!queued) { queued = true; frame(paint); } }, { passive: true });
+    window.addEventListener('resize', paint);
+    if (!REDUCED && 'IntersectionObserver' in window) new IntersectionObserver(function (es) {
+      seen = es[0].isIntersecting;
+      clearInterval(timer); timer = 0;
+      if (seen && !held && isMobile()) timer = setInterval(function () { if (!document.hidden) go(at + 1); }, 6000);
+    }, { threshold: .6 }).observe(rows);
+    paint();
+  }
+
+  /* The footer on phones (Dec 2026): Explore, the office and the photo credits fold away behind a tap.
+     Without this script (the 404 page, or scripts off) they simply stay open. */
+  function initFooterFolds() {
+    var foot = $('.tcf');
+    if (!foot) return;
+    [[$('nav', foot), $('nav .tcf-h', foot), 'Explore this page']].concat($$('.tcf-li-office', foot).map(function (li) { return [li, $('small', li)]; }))
+      .concat([[$('.tcf-bottom', foot), $('.tcf-fold-h', foot)]]).forEach(function (f) {
+        if (!f[0] || !f[1]) return;
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'tcf-tg';
+        b.setAttribute('aria-expanded', 'false');
+        b.setAttribute('aria-label', f[2] || f[1].textContent.trim());
+        f[1].appendChild(b);
+        b.addEventListener('click', function () { b.setAttribute('aria-expanded', String(f[0].classList.toggle('is-open'))); });
+      });
+    foot.classList.add('folds');
   }
 
   /* Settle in Poland: bounce cards. The five stages are a fanned hand of photo cards that bounce in;
@@ -1342,11 +1507,12 @@
       el.addEventListener('click', function (e) {
         if (e.target === el || e.target.closest('[data-bxp-close]')) closePop();
         var s = e.target.closest('[data-bxp-step]');
-        if (s) fillPop(popAt + +s.getAttribute('data-bxp-step'), true);
+        if (s) fillPop(popAt + +s.getAttribute('data-bxp-step'), true, +s.getAttribute('data-bxp-step'));
         var go = e.target.closest('[data-bxp-go]');
         if (go && +go.getAttribute('data-bxp-go') !== popAt) fillPop(+go.getAttribute('data-bxp-go'), true);
       });
       $('[data-bxp-cta]', el).addEventListener('click', function (e) { e.preventDefault(); closePop(); setTimeout(function () { smoothTo('contact'); }, 250); });
+      onSwipe($('.bxp-card', el), function (d) { if (PHONE.matches) fillPop(popAt + d, true, d); });
       // the Blue Card in the pop-up still tilts with the cursor
       var photo = $('[data-bxp-photo]', el);
       if (FINE && !REDUCED) {
@@ -1370,7 +1536,7 @@
       }, true);
       return el;
     };
-    var fillPop = function (i, swap) {
+    var fillPop = function (i, swap, dir) {
       var box = $('[data-bxp-kit]', pop);
       if (popAt >= 0 && box.firstElementChild) kits[popAt].appendChild(box.firstElementChild);
       popAt = (i + tiles.length) % tiles.length;
@@ -1387,6 +1553,7 @@
       if (g) { box.appendChild(g); if (g.__run) g.__run(); }
       $('[data-bxp-body]', pop).scrollTop = 0;
       $('.bxp-card', pop).scrollTop = 0;
+      pop.classList.toggle('back', dir ? dir < 0 : false);
       if (swap && !REDUCED) { pop.classList.remove('swap'); void pop.offsetWidth; pop.classList.add('swap'); }
     };
     var openPop = function (i) {
@@ -1987,7 +2154,17 @@
       moreBtn.textContent = showAll ? 'Show fewer' : 'Show all ' + n + ' universities';
       moreBtn.setAttribute('aria-expanded', String(showAll));
     }
-    moreBtn.addEventListener('click', function () { showAll = !showAll; paintCut(); });
+    // on phones the full list scrolls inside the space the first five took, so the section keeps its height
+    moreBtn.addEventListener('click', function () {
+      var box = line.closest('.sky'), h = line.getBoundingClientRect().height;
+      showAll = !showAll;
+      paintCut();
+      if (!isMobile()) return;
+      box.classList.toggle('all', showAll);
+      line.style.height = showAll ? h + 'px' : '';
+      if (showAll) { var row = blds.filter(function (b, j) { return shown(j); })[4]; line.scrollTo({ top: row.offsetTop - blds[0].offsetTop, behavior: REDUCED ? 'auto' : 'smooth' }); }
+    });
+    window.addEventListener('resize', function () { if (!isMobile()) line.style.height = ''; });
 
     var active = -1, field = '', hovering = false, touched = false, inView = false, swapT = null, followUntil = 0;
     var shown = function (i) { return !field || fieldsOf(unis[i]).indexOf(field) > -1; };
@@ -2193,6 +2370,7 @@
     var acc = $('[data-acc]');
     if (!acc) return;
     var items = $$('.acc-item', acc);
+    if (isMobile()) items.forEach(function (o) { o.classList.remove('open'); $('.acc-q', o).setAttribute('aria-expanded', 'false'); });   // phones: every answer starts closed
     items.forEach(function (item) {
       var q = $('.acc-q', item);
       q.addEventListener('click', function () {
@@ -2201,7 +2379,7 @@
         if (open) { item.classList.add('open'); q.setAttribute('aria-expanded', 'true'); }
       });
     });
-    // Phase 12B: questions 07-12 wait behind "More questions (6)" (.acc.is-short in the markup, so
+    // Phase 12B: questions 07-11 wait behind "More questions (5)" (.acc.is-short in the markup, so
     // nothing shifts on load). Opening them hides the button and moves focus to question 07; a link
     // straight to one of them (#faq-09) opens them first. They stay in the DOM throughout, so the
     // FAQPage JSON-LD and the Tutee AI index (buildPassages reads every .acc-item) are unaffected.
@@ -2434,7 +2612,7 @@
     paint();
     return {
       iso: function () { return state.iso; },
-      reset: function () { state.iso = 'in'; paint(); }
+      reset: function () { state.iso = UAE ? 'ae' : 'in'; paint(); }
     };
   }
 
@@ -2643,7 +2821,7 @@
       function status(state, msg) {
         if (!errBox) return;
         errBox.classList.toggle('hidden', state !== 'error');
-        if (state === 'error' && msg) ($('[data-form-error-text]', errBox) || errBox).textContent = msg;
+        if (state === 'error' && msg) ($('[data-form-error-text]', errBox) || errBox).textContent = msg.replace('+91 73583 64959', REGION.phone());
       }
 
       function showDone(d, animate) {
@@ -2753,6 +2931,7 @@
     var val = v || 'General Poland Inquiry';
     $$('[data-destination-input]', root).forEach(function (i) { i.value = val; });
     $$('[data-destination-label]', root).forEach(function (l) { l.textContent = label || val; });
+    $$('[data-destination-box]', root).forEach(function (b) { b.classList.toggle('is-general', val === 'General Poland Inquiry'); });
   }
 
   /* ------------------------------------------------------------------ *
@@ -2885,7 +3064,7 @@
   var ADVISOR = { label: 'Talk to an advisor', go: 'contact' };
   var KB = [
     { keys: ['visa', 'student visa', 'national visa', 'type d', 'visa process', 'get visa', 'apply visa', 'visa d', 'residence permit', 'karta pobytu', 'temporary residence', 'mos', 'voivodeship', 'consulate'],
-      a: "Getting a Polish student visa takes three steps:\n• **Check the university**: it must be approved by the Ministry of the Interior (MSWiA) to admit foreigners, or exempt. Without that, no residence permit can be issued.\n• **National visa (type D)**: with your admission decision, apply at the Polish consulate showing your funds, travel medical insurance and accommodation.\n• **Residence permit**: after you arrive, file for your temporary residence permit for studies in Poland; we handle the documentation with you.\n\nWe guide you through every step and help you build a complete file; the visa decision itself rests with the consul." },
+      a: "Getting a Polish student visa takes three steps:\n• **Check the university**: it must be approved by the Ministry of the Interior (MSWiA) to admit foreigners, or exempt. Without that, no residence permit can be issued.\n• **National visa (type D)**: with your admission decision, apply " + inRegion('at the Polish consulate', 'in person at the Polish Embassy in Abu Dhabi, with a valid Emirates ID,') + " showing your funds, travel medical insurance and accommodation.\n• **Residence permit**: after you arrive, file for your temporary residence permit for studies in Poland; we handle the documentation with you.\n\nWe guide you through every step and help you build a complete file; the visa decision itself rests with the consul." },
     { keys: ['mswia', 'approved', 'approval', 'ministry of the interior', 'exempt', 'approved list', 'legal', 'legally admit', 'admit international'],
       a: "A university must be **approved by the Ministry of the Interior (MSWiA)** to admit foreigners, or be exempt from that requirement. Otherwise a residence permit for studies cannot be issued. Every one of the **227 institutions** in our directory is approved or exempt, and we verify this before you commit.", acts: [{ label: 'Browse the 227 institutions', go: 'directory' }] },
     { keys: ['work', 'part time', 'job', 'jobs', 'earn', 'working hours', 'hours', 'weekly cap', 'hour limit', 'work permit', 'work while', 'earn while you learn', 'salary', 'income'],
@@ -2899,13 +3078,13 @@
     { keys: ['family', 'spouse', 'wife', 'husband', 'partner', 'children', 'child', 'kids', 'dependent', 'dependant', 'dependants', 'bring family', 'reunification', 'parents', 'wife work', 'husband work', 'spouse work', 'partner work', 'can my wife', 'can my husband', 'can my spouse', 'can my partner'],
       a: "Yes, but the timing matters:\n• **Year 1**: your first permit runs 15 months, so family reunification can't start from it.\n• **Year 2, as a student**: after two years on consecutive permits, with the current one issued for at least a year, your **spouse (a marriage recognised under Polish law) and children under 18** can apply to join you, if you can show insurance, stable income and accommodation; the spouse's permit then allows work with no separate work permit.\n• **EU Blue Card**: the simplest route; your spouse may work with no separate work permit.\n\nWe handle the applications, documents and voivodeship office appointments." },
     { keys: ['scholarship', 'scholarships', 'nawa', 'banach', 'grant', 'grants', 'bursary', 'bursaries', 'free tuition', 'tuition waiver', 'stipend', 'merit'],
-      a: "Scholarship routes on offer:\n• **NAWA programmes**: NAWA runs several scholarship programmes for foreign students, each with its own eligible countries, study level and deadline, and some are closed to Indian and UAE-based applicants. We check which calls are open and whether you are eligible, but we cannot promise a NAWA scholarship.\n• **Merit-based scholarships** straight from Polish universities for strong academic profiles.\n• **Full and partial grants**: institutional bursaries and department-specific awards.\n• **Doctoral schools** charge no tuition, and doctoral candidates generally receive a scholarship, subject to the conditions in Polish law.\n\nWe also help with winning essays and the supporting documents.", acts: [ADVISOR] },
+      a: "Scholarship routes on offer:\n• **NAWA programmes**: NAWA runs several scholarship programmes for foreign students, each with its own eligible countries, study level and deadline, and some are closed to " + inRegion('Indian', 'UAE-based') + " applicants. We check which calls are open and whether you are eligible, but we cannot promise a NAWA scholarship.\n• **Merit-based scholarships** straight from Polish universities for strong academic profiles.\n• **Full and partial grants**: institutional bursaries and department-specific awards.\n• **Doctoral schools** charge no tuition, and doctoral candidates generally receive a scholarship, subject to the conditions in Polish law.\n\nWe also help with winning essays and the supporting documents.", acts: [ADVISOR] },
     { keys: ['loan', 'loans', 'education loan', 'bank', 'banks', 'collateral', 'non collateral', 'non-collateral', 'financing', 'financial aid', 'lender', 'lenders', 'lending', 'lending partners', 'loan partners'],
       a: "We help you apply for both **collateral and non-collateral education loans** with our partner lenders, national banks and private lenders, covering **tuition, accommodation and living costs** at competitive interest rates.\n\nLending partners: ICICI Bank, HDFC Credila, IDFC First Bank, InCred, Auxilo, Avanse, Union Bank, Prodigy Finance, Axis Bank and MPOWER Financing." },
     { keys: ['scholarships and loans', 'funding', 'fund my', 'pay for', 'finance my', 'afford'],
       a: "Three ways to fund your Polish degree:\n• **Scholarships and grants**: NAWA programmes for foreign students (when a call is open), university merit scholarships and bursaries.\n• **Education loans**: collateral and non-collateral, covering tuition, accommodation and living costs.\n• **Earn while you learn**: full-time students can work with no work permit and no weekly cap.\n\nAsk me about any one of them for details." },
     { keys: ['cost', 'costs', 'fee', 'fees', 'tuition', 'expensive', 'cheap', 'affordable', 'budget', 'price', 'how much', 'living cost', 'cost of living'],
-      a: "What makes up your budget:\n• **Tuition**: for English-taught degrees at public universities it depends on the field (medical and select technical programmes run higher; doctoral schools generally charge no tuition).\n• **Living costs**: depend on the city, with Warsaw at the upper end and cities like Poznań, Wrocław or Toruń lower.\n• **Visa**: the national D-type study visa has its own fee, plus VFS charges. Visa files show you can cover monthly living costs and rent, your tuition and a return journey.\n\nFigures vary by university and city; an advisor can build your personal budget in INR or AED, free.", acts: [ADVISOR] },
+      a: "What makes up your budget:\n• **Tuition**: for English-taught degrees at public universities it depends on the field (medical and select technical programmes run higher; doctoral schools generally charge no tuition).\n• **Living costs**: depend on the city, with Warsaw at the upper end and cities like Poznań, Wrocław or Toruń lower.\n• **Visa**: the national D-type study visa has its own fee" + inRegion(', plus VFS charges', ', paid to the embassy') + ". Visa files show you can cover monthly living costs and rent, your tuition and a return journey.\n\nFigures vary by university and city; an advisor can build your personal budget in " + inRegion('INR', 'AED') + ", free.", acts: [ADVISOR] },
     // the news bar's "Ask Tutee AI about Poland updates": the rule changes already stated on this page
     { keys: ['latest', 'updates', 'update', 'news', "what's new", 'whats new', 'recent changes', 'new rules', 'rule changes', 'changes'],
       a: "Recent changes worth knowing, as covered on this page:\n• **Language**: since 1 August 2025, non-EU applicants generally need at least **B2** proof from Poland's accepted ministerial list.\n• **School certificates**: since 1 July 2025, first-cycle and long-cycle applicants with non-EU/OECD/EFTA school certificates (other than IB) need written academic-recognition confirmation from Poland's national agency.\n• **Work rights**: full-time students at public academic universities or approved private institutions work with no work permit and no weekly hour cap; part-time and non-degree postgraduate courses need a permit.\n• **Minimum pay**: the statutory minimum hourly rate on civil contracts rises again from **1 January 2027**.\n\nThe news bar on this page links to the latest headlines from their publishers. Rules change, so your counsellor confirms what applies to you.", acts: [ADVISOR] },
@@ -2932,12 +3111,12 @@
     { keys: ['recognised', 'recognized', 'recognition', 'valid degree', 'eu degree', 'accepted', 'degree value'],
       a: "Recognition of a Polish degree is **not automatic**: whether another country recognises it depends on that country's rules and, for regulated professions, on the profession. Twenty Polish institutions also feature in the QS World University Rankings 2027." },
     { keys: ['tutee', 'tutee connect', 'who are you', 'about you', 'success rate', 'visa success', 'visa success rate', '99', 'why tutee', 'experience', 'track record'],
-      a: "Tutee Connect are Poland education experts. We review every profile against what Polish universities and consulates ask for, plan the right pathway with you and help you build a complete visa file. We don't quote a visa success rate: each decision rests with the consul. The **first consultation is free**, and we have offices in **Chennai and Dubai**." },
+      a: "Tutee Connect are Poland education experts. We review every profile against what Polish universities and consulates ask for, plan the right pathway with you and help you build a complete visa file. We don't quote a visa success rate: each decision rests with the consul. The **first consultation is free**, and our " + inRegion('India office is in **Chennai**', 'UAE office is in **Dubai**') + "." },
     { keys: ['services', 'your services', 'what do you do', 'what do you offer'],
       a: '__SERVICES__' },
     // 19 Dec 2026: the How it works section (#how). Phrase keys only, so visa, work and application questions keep their own answers.
     { keys: ['how it works', 'how does it work', 'how does this work', 'how do you work', 'how does tutee connect work', 'the process', 'your process', 'step by step', 'how do i start', 'where do i start', 'how to start', 'get started', 'how to get started', 'first step'],
-      a: "**How it works: seven steps, one counsellor.**\n• **1. Free career consultation**: your profile and the pathways open to you, with a briefing for your family\n• **2. Language test**: preparation for the test your universities accept, then your official test date\n• **3. University shortlist**: only MSWiA-approved or exempt institutions\n• **4. Documents and applications**: motivation letter, references, transcripts and apostilled certificates\n• **5. Loans and scholarships**: partner lenders, NAWA and university scholarships, and your maintenance-funds file\n• **6. National visa (type D)**: e-Konsulat, then a Visa Application Centre in India or the Polish Embassy in Abu Dhabi; the decision rests with the consul\n• **7. Arrival in Poland**: gmina registration, PESEL, your temporary residence permit through MOS, insurance and a current account\n\nSee them on the page in [How it works](#how). Step one is free.",
+      a: "**How it works: seven steps, one counsellor.**\n• **1. Free career consultation**: your profile and the pathways open to you, with a briefing for your family\n• **2. Language test**: preparation for the test your universities accept, then your official test date\n• **3. University shortlist**: only MSWiA-approved or exempt institutions\n• **4. Documents and applications**: motivation letter, references, transcripts and " + inRegion('', 'legalised or ') + "apostilled certificates\n• **5. Loans and scholarships**: partner lenders, NAWA and university scholarships, and your maintenance-funds file\n• **6. National visa (type D)**: e-Konsulat, then " + inRegion('a Visa Application Centre in India', 'in person at the Polish Embassy in Abu Dhabi') + "; the decision rests with the consul\n• **7. Arrival in Poland**: gmina registration, PESEL, your temporary residence permit through MOS, insurance and a current account\n\nSee them on the page in [How it works](#how). Step one is free.",
       acts: [{ label: 'Evaluate my profile', go: 'contact' }, { label: 'Request a callback', go: 'callback' }] },
     { keys: ['evaluate', 'evaluation', 'evaluate my profile', 'profile', 'counselling', 'counseling', 'consultation', 'book', 'appointment', 'talk to', 'advisor', 'adviser', 'counsellor', 'counselor', 'speak to'],
       a: "The **free profile evaluation** is right on this page: fill in the Profile Pass form (name, phone and email) and an expert counsellor builds your specific route map to study in Poland, at no cost. Or I can take your details here and have a counsellor call you back.", acts: [{ label: 'Request a callback', go: 'callback' }, { label: 'Open the free evaluation form', go: 'contact' }, { label: 'WhatsApp us', go: 'whatsapp' }] },
@@ -3328,7 +3507,8 @@
     [/\b(distance learning|distance education|online (course|courses|degree|degrees|study|studies|classes|programmes?|programs?)|study online|studying online|remote study)\b/, null,
       'A student visa is for full-time study on campus, and this site does not cover online or distance courses.'],
     [/\b(mbbs|nmc|fmge|neet|next exam)\b|\bpractis\w* (medicine )?in india\b/, null,
-      'Medicine needs a one-to-one answer: if you plan to practise in India, India\'s National Medical Commission sets the rules a foreign medical degree must meet, and they change. We don\'t describe any Polish university as NMC-approved.']
+      inRegion('Medicine needs a one-to-one answer: if you plan to practise in India, India\'s National Medical Commission sets the rules a foreign medical degree must meet, and they change. We don\'t describe any Polish university as NMC-approved.',
+        'Medicine needs a one-to-one answer: the country where you plan to practise sets the rules a foreign medical degree must meet (in India, the National Medical Commission), and they change. We don\'t describe any Polish university as approved by a medical regulator.')]
   ];
   // "How do I apply?" (to a university, not for a visa, loan or scholarship): how applying works here, then hand over
   var APPLY_Q = /\b(how (do|can|should|would|will) (i|we|one|students?) apply|how to apply|application process|admission process|applying (to|for) (a |an |the )?(universit\w*|unis?|college\w*|courses?|programm?e?s?|admissions?)|apply (to|for) (a |an |the )?(universit\w*|unis?|college\w*|courses?|programm?e?s?|admissions?))\b/;
@@ -3374,7 +3554,8 @@
     if (/\b(tamil nadu|kerala|karnataka|telangana|andhra( pradesh)?|goa|gujarat|maharashtra|pondicherry|puducherry|chennai|bangalore|bengaluru|hyderabad|mumbai|ahmedabad|daman|dadra|andaman)\b/.test(s) && /\b(consulate|embassy|visa|apply|lodge|vfs|appointment|jurisdiction)\b/.test(s) && !/\boffices?\b/.test(s))
       return 'If you live in Andhra Pradesh, Goa, Gujarat, Karnataka, Kerala, Maharashtra, Pondicherry, Tamil Nadu, Telangana, Daman and Diu, Dadra and Nagar Haveli or the Andaman and Nicobar Islands, your national visa falls under the **Consulate General of Poland in Mumbai**. Applications in its district are lodged through VFS Global visa centres, including Mumbai, Bangalore, Chennai, Hyderabad and Ahmedabad. Students in other states apply through the Embassy of Poland in New Delhi. Your counsellor confirms the current centre and appointment for you.';
     if (/\b(apostil\w*|attest\w*|authenticat\w*|legali[sz]\w*|regional authentication|rac)\b/.test(s))
-      return 'If you apply from India, all your Indian educational documents must be **apostilled** under the Ministry of External Affairs procedure and also **authenticated by the Regional Authentication Centre** of the state where each was issued (Embassy of Poland in New Delhi). The embassy\'s checklist lists the full set of documents, and your counsellor checks your file before your appointment.';
+      return UAE ? 'Which certificates must be legalised or apostilled depends on where they were issued and on the current checklist of the Embassy of Poland in Abu Dhabi. Your counsellor goes through that list with you and checks your file before your appointment.' :
+        'If you apply from India, all your Indian educational documents must be **apostilled** under the Ministry of External Affairs procedure and also **authenticated by the Regional Authentication Centre** of the state where each was issued (Embassy of Poland in New Delhi). The embassy\'s checklist lists the full set of documents, and your counsellor checks your file before your appointment.';
     return null;
   }
   function needsCounsellor(q) {
@@ -3428,7 +3609,7 @@
     }
 
     if (hasAny(q, ['phone', 'phone number', 'call you', 'contact number', 'email', 'e mail', 'contact', 'contact details', 'whatsapp', 'reach you', 'website', 'your office', 'your offices', 'office address', 'your address', 'where are you']) && !hasAny(q, ['visa', 'university', 'universities']))
-      return { text: "You can reach Tutee Connect here:\n📞 +91 73583 64959\n📧 info@tuteeconnect.com\n🌐 www.tuteeconnect.com\n📍 Chennai: 1st Floor, ALA Corner Complex, Virugambakkam - 600092\n📍 Dubai: Tutee Connect LLC FZ, Meydan Grandstand, Dubai, UAE (📞 +971 55 379 9068)",
+      return { text: "You can reach Tutee Connect here:\n📞 " + REGION.phone() + "\n📧 info@tuteeconnect.com\n🌐 www.tuteeconnect.com\n📍 " + inRegion('Chennai: 1st Floor, ALA Corner Complex, Virugambakkam - 600092', 'Dubai: Tutee Connect LLC FZ, Meydan Grandstand, Dubai, UAE'),
         acts: [{ label: 'WhatsApp us', go: 'whatsapp' }, { label: 'Free evaluation form', go: 'contact' }], chips: ['Request a callback'] };
 
     var byMonth = intakeReply(q);
@@ -3535,7 +3716,7 @@
     var typing = $('[data-chat-typing]');
     var chipRow = $('[data-chat-chips]');
     var sendBtn = $('[data-chat-send]');
-    var waHref = ($('.fab.wa') || {}).href || 'https://wa.me/917358364959';
+    var waHref = REGION.whatsapp();
 
     var clockFmt = null;   // one formatter, made on first use (making one per message was slow)
     function clockNow() { return (clockFmt || (clockFmt = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' }))).format(new Date()); }
@@ -4246,7 +4427,7 @@
   }
   var queue = [
     initAskAi, initCtaCarry, initReveal, initHScroll, initRail, initMarquees, function () { initServices(window.PL_SERVICES || []); }, initSkyline, initDirectory, initNewsTicker,
-    initStack, initSteps, initBento, initParallax, initClipGrow, initFaq, initForms, initShortlistTray, initGlowWord,
+    initStack, initSteps, initVoices, initBento, initFooterFolds, initParallax, initClipGrow, initFaq, initForms, initShortlistTray, initGlowWord,
     initButtons, initFlagCursor, initIdleSections, initFabTuck, startChatLater, initSceneLoop
   ];
   (function next() {

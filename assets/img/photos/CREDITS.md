@@ -242,3 +242,19 @@ served through `<picture>` with the JPEG as the fallback; the hero photos also h
 hero JPEGs were re-saved as progressive JPEGs at a lower quality. These are further
 resizes and re-encodes of the same files: the credits and licences above apply unchanged,
 and the footer's "Cropped and resized" still covers them.
+
+## Step photos (`steps/`, added December 2026)
+
+Shown only on phones, in the "How it works" passport. `N-name.webp` is the photo, `N-name-s.webp` its small
+square for the step buttons. All but step 3 come from Unsplash (Unsplash Licence: free to use, credit not
+required but given) and are the files already used on the Finland page, cropped again. No faces are shown.
+
+| Step | File | Photographer | Source |
+|---|---|---|---|
+| 1 | `1-consultation` | Jud Mackrill | https://unsplash.com/photos/Of_m3hMsoAA |
+| 2 | `2-language-test` | Maxim Ilyahov | https://unsplash.com/photos/czQuENgpHY0 |
+| 3 | `3-shortlist` | Palickap (CC BY 4.0) | Collegium Maximum, Wrocław: a crop of `unis/uwr.jpg` |
+| 4 | `4-documents` | Scott Graham | https://unsplash.com/photos/OQMZwNd3ThU |
+| 5 | `5-funding` | Carrie Allen | https://unsplash.com/photos/1H1LBKvD7ew |
+| 6 | `6-visa` | Blake Guidry | https://unsplash.com/photos/jXxdtXFEjcc |
+| 7 | `7-arrival` | Jakub Żerdzicki | https://unsplash.com/photos/bqUZEAeWuok |

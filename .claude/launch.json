@@ -4,7 +4,7 @@
     {
       "name": "poland",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["serve.py", "8011"],
+      "runtimeArgs": ["serve.py", "8011", "--no-open"],
       "port": 8011
     }
   ]
